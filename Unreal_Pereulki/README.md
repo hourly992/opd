@@ -1,0 +1,32 @@
+# «Переулки» в Unreal Engine 5
+
+Эта папка содержит игровой модуль C++, настройки, экспортёры Unity и импортёры Unreal для переноса `Street.unity`. Главная сцена игры открывается в Unreal Engine 5.8.4 как `/Game/Pereulki/Maps/Street`. В этом PR хранятся исходники переноса. Контент Unreal воспроизводится из рабочего HDRP-проекта Unity 6000.6.7f1.
+
+## Получение карты для редактора
+
+1. Выберите рабочую копию HDRP, из которой нужна игровая карта. Для отчётов этого переноса использовалась `Assets/Scenes/Street.unity` с SHA-256 `6a8ce3e2257d423efc1eb285e56b5cdc8040bb3f496131e6e91331af6b2c0f9d`. Данные текущей Unity-ветки могут отличаться от этой рабочей копии.
+2. Если папка `Transfer` из локального результата уже доступна, скопируйте её рядом с `Pereulki.uproject`. Иначе экспортируйте карту и ресурсы из временной копии. Понадобятся Unity 6000.6.7f1, Python и FFmpeg для декодирования трёх пространственных звуков.
+
+```powershell
+.\Scripts\export\Export-UnitySnapshot.ps1 -UnityProject '<рабочая папка Unity_Walk>' -Snapshot '<новая временная папка>' -WithSourceEvidence
+```
+
+3. Установите Visual Studio Build Tools с MSVC x64, Windows SDK и .NET Framework SDK. Соберите модуль и импортируйте содержимое `Transfer`.
+
+```powershell
+.\Run-Editor.ps1 -Mode Build
+.\Run-Editor.ps1 -Mode Import
+.\Run-Editor.ps1 -Mode Verify
+.\Run-Editor.ps1 -Mode Navigation
+.\Run-Editor.ps1 -Mode Open
+```
+
+4. Нажмите **Play** в редакторе. Для запуска в режиме игры воспользуйтесь `Run-Editor.ps1 -Mode Play`.
+
+## Проверка
+
+- `-PereulkiVerifyRuntime` запускает проверку персонажа, задания, сохранения и света без записи игровых слотов.
+- `-PereulkiVisualQA` сохраняет кадры и время кадра. При оконном тесте добавьте `-ForceRes -ResX=1920 -ResY=1080`, чтобы результат соответствовал заданному разрешению.
+- При повторном импорте Unreal обновляет созданные импортёром акторы. Используйте копию проекта, если в карте уже есть ручные правки.
+
+Папки `Content`, `Transfer`, `Saved` и `Binaries` генерируются локально. Исходный проект Unity для переноса открывается только в отдельной временной копии. Источники и лицензии ресурсов экспортируются в `Transfer/SourceEvidence`.

@@ -1,0 +1,79 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Open', 'Play')]
+    [string]$Mode = 'Open',
+    [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
+    [string]$UnrealProject,
+    [string]$TransferRoot,
+    [string]$AutoSdkRoot,
+    [string[]]$UnrealArguments = @()
+)
+
+$ErrorActionPreference = 'Stop'
+if (!$UnrealProject) { $UnrealProject = Join-Path $PSScriptRoot 'Pereulki.uproject' }
+if (!$TransferRoot) { $TransferRoot = Join-Path $PSScriptRoot 'Transfer' }
+$UnrealProject = (Resolve-Path -LiteralPath $UnrealProject).Path
+$UnrealRoot = (Resolve-Path -LiteralPath $UnrealRoot).Path
+$editor = Join-Path $UnrealRoot 'Engine\Binaries\Win64\UnrealEditor.exe'
+$editorCmd = Join-Path $UnrealRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+if (!(Test-Path -LiteralPath $editorCmd -PathType Leaf)) { throw "UnrealEditor-Cmd.exe: $editorCmd" }
+
+if ($Mode -eq 'Build') {
+    $options = @{ EngineRoot = $UnrealRoot }
+    if ($AutoSdkRoot) { $options.AutoSdkRoot = $AutoSdkRoot }
+    if ($UnrealProject -ne (Join-Path $PSScriptRoot 'Pereulki.uproject')) {
+        throw 'Build mode uses the project beside Run-Editor.ps1.'
+    }
+    & (Join-Path $PSScriptRoot 'Scripts\Build-Native.ps1') @options
+    return
+}
+
+if ($Mode -eq 'Open' -or $Mode -eq 'Play') {
+    $argsForEditor = @('"' + $UnrealProject + '"')
+    if ($Mode -eq 'Play') { $argsForEditor += '/Game/Pereulki/Maps/Street'; $argsForEditor += '-game' }
+    $argsForEditor += $UnrealArguments
+    Start-Process -FilePath $editor -ArgumentList $argsForEditor -WindowStyle Normal
+    return
+}
+
+$env:PEREULKI_ROOT = $PSScriptRoot
+$env:PEREULKI_TRANSFER = (Resolve-Path -LiteralPath $TransferRoot).Path
+$script = switch ($Mode) {
+    'Import' { 'import_street.py' }
+    'Verify' { 'verify_street.py' }
+    'Navigation' { 'validate_street_navigation.py' }
+}
+$script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
+$saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
+New-Item -ItemType Directory -Force -Path $saved | Out-Null
+$report = Join-Path $saved "Street$Mode.json"
+if ($Mode -eq 'Navigation') {
+    $report = Join-Path $saved 'StreetNavigationUE.json'
+    $env:PEREULKI_NAV_REPORT = $report
+}
+$log = Join-Path $saved "Pereulki-$Mode.log"
+$before = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue
+$started = [DateTime]::UtcNow
+$argsForEditor = @('"' + $UnrealProject + '"', '-run=pythonscript', '-script="' + $script + '"',
+    "-abslog=`"$log`"", '-unattended', '-nullrhi', '-nosplash', '-nosound', '-nop4', '-NoCrashDialog', '-ddc=NoShared')
+$argsForEditor += $UnrealArguments
+$process = Start-Process -FilePath $editorCmd -ArgumentList $argsForEditor -PassThru -Wait -WindowStyle Hidden
+$current = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue
+if (!$current -or $current.LastWriteTimeUtc -lt $started.AddSeconds(-1) -or
+    ($before -and $current.LastWriteTimeUtc -eq $before.LastWriteTimeUtc)) {
+    throw "Unreal did not produce a new report. Exit $($process.ExitCode), log $log"
+}
+$result = Get-Content -LiteralPath $report -Raw -Encoding utf8 | ConvertFrom-Json
+if ($Mode -eq 'Navigation') {
+    Write-Output "Navigation checks $($result.passed)/$($result.probes)"
+} else {
+    Write-Output $result.counts
+}
+Write-Output "Report $report"
+Write-Output "Log $log"
+$succeeded = if ($Mode -eq 'Navigation') { $result.passed -eq $result.probes } else {
+    $result.status -in ('imported', 'verified')
+}
+if ($process.ExitCode -ne 0 -or !$succeeded) {
+    throw "Unreal $Mode did not complete all checks. Exit $($process.ExitCode). Check $report"
+}
