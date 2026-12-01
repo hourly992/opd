@@ -14,10 +14,11 @@ from courtyard5 import MAP, emit, hash_manifest, setup, snapshot
 
 PREFIX = "/Game/Pereulki/Courtyard5/Winter/"
 MODULES = ("sky", "facades", "ground", "vegetation")
+SNOW_RIBBON = "Pereulki.Courtyard5.CurbSnow"
 
 
 def apply(context, report):
-    before, old_materials, lighting = snapshot(context)
+    before, old_materials, lighting = snapshot(context, omit_tag=SNOW_RIBBON)
     path = context.report_dir / "Applied.json"
     prior = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     protected = {name: before[name] for name in prior.get("protected_actors", before)}
@@ -31,7 +32,7 @@ def apply(context, report):
     for name in modules:
         module = importlib.import_module("courtyard5_winter_" + name)
         data[name] = module.apply(context)
-    after, materials, _ = snapshot(context)
+    after, materials, _ = snapshot(context, omit_tag=SNOW_RIBBON)
     modified = [name for name, value in before.items() if after.get(name) != value]
     new = {name: after[name][0] for name in set(after) - set(before)}
     if modified or any(kind != "DecalActor" for kind in new.values()):
@@ -49,7 +50,7 @@ def apply(context, report):
 
 def verify(context, report):
     saved = json.loads((context.report_dir / "Applied.json").read_text(encoding="utf-8"))
-    actors, bindings, lighting = snapshot(context)
+    actors, bindings, lighting = snapshot(context, omit_tag=SNOW_RIBBON)
     originals = {name: actors[name] for name in saved["protected_actors"]}
     if saved["geometry_hash"] != hash_manifest(originals):
         raise RuntimeError("Saved actor, mesh, instance count or collision no longer matches the baseline")

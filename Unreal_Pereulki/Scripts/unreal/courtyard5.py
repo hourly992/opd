@@ -45,11 +45,13 @@ def transform_values(transform):
             vector(transform.scale3d)]
 
 
-def snapshot(context):
+def snapshot(context, omit_tag=None):
     actors = {}
     bindings = {}
     lighting = {}
     for actor in context.actors.get_all_level_actors():
+        if omit_tag and actor.actor_has_tag(omit_tag):
+            continue
         name = str(actor.get_name())
         kind = str(actor.get_class().get_name())
         transform = actor.get_actor_transform()

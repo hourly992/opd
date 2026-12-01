@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Courtyard5', 'VerifyCourtyard5',
-                 'Courtyard5Winter', 'VerifyCourtyard5Winter', 'Open', 'Play')]
+                 'Courtyard5Winter', 'VerifyCourtyard5Winter', 'Courtyard5CurbSnow',
+                 'VerifyCourtyard5CurbSnow', 'StreetSnow', 'VerifyStreetSnow', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -47,6 +48,10 @@ $script = switch ($Mode) {
     'VerifyCourtyard5' { 'courtyard5.py' }
     'Courtyard5Winter' { 'courtyard5_winter.py' }
     'VerifyCourtyard5Winter' { 'courtyard5_winter.py' }
+    'Courtyard5CurbSnow' { 'courtyard5_curb_snow.py' }
+    'VerifyCourtyard5CurbSnow' { 'courtyard5_curb_snow.py' }
+    'StreetSnow' { 'street_snow.py' }
+    'VerifyStreetSnow' { 'street_snow.py' }
 }
 $script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
 $saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
@@ -65,6 +70,16 @@ if ($Mode -in 'Courtyard5Winter', 'VerifyCourtyard5Winter') {
     $env:PEREULKI_WINTER_VERIFY = if ($Mode -eq 'VerifyCourtyard5Winter') { '1' } else { '0' }
     $leaf = if ($Mode -eq 'VerifyCourtyard5Winter') { 'Verified.json' } else { 'Applied.json' }
     $report = Join-Path (Join-Path $saved 'Courtyard5Winter') $leaf
+}
+if ($Mode -in 'Courtyard5CurbSnow', 'VerifyCourtyard5CurbSnow') {
+    $env:PEREULKI_CURB_SNOW_VERIFY = if ($Mode -eq 'VerifyCourtyard5CurbSnow') { '1' } else { '0' }
+    $leaf = if ($Mode -eq 'VerifyCourtyard5CurbSnow') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'Courtyard5CurbSnow') $leaf
+}
+if ($Mode -in 'StreetSnow', 'VerifyStreetSnow') {
+    $env:PEREULKI_STREET_SNOW_VERIFY = if ($Mode -eq 'VerifyStreetSnow') { '1' } else { '0' }
+    $leaf = if ($Mode -eq 'VerifyStreetSnow') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'StreetSnow') $leaf
 }
 $log = Join-Path $saved "Pereulki-$Mode.log"
 $before = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue

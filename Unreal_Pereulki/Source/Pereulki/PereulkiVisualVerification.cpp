@@ -5,7 +5,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "DynamicRHI.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -28,6 +30,34 @@ namespace
             Total += Point;
         }
         return Samples.IsEmpty() ? 0 : Total / Samples.Num();
+    }
+
+    TArray<UTexture2D*> SnowCaptureTextures()
+    {
+        TArray<UTexture2D*> Textures;
+        for (const TCHAR* Snow : {TEXT("snow_02"), TEXT("snow_01")})
+        {
+            for (const TCHAR* Channel : {TEXT("Color"), TEXT("NormalDX"), TEXT("Roughness")})
+            {
+                const FString Name = FString::Printf(TEXT("T_%s_%s"), Snow, Channel);
+                const FString Path = TEXT("/Game/Pereulki/Courtyard5/Winter/Ground/Supplied/Textures/") +
+                    Name + TEXT(".") + Name;
+                Textures.Add(LoadObject<UTexture2D>(nullptr, *Path));
+            }
+        }
+        return Textures;
+    }
+
+    bool SnowTexturesReady()
+    {
+        for (const UTexture2D* Texture : SnowCaptureTextures())
+        {
+            if (!Texture || Texture->GetSizeX() < 2048 || Texture->GetNumResidentMips() < Texture->GetNumMips())
+            {
+                return false;
+            }
+        }
+        return true;
     }
 }
 
@@ -92,11 +122,86 @@ void APereulkiController::BeginVisualVerification()
         { TEXT("06_bus_stop_night"), Start, StartView, 23.0f },
         { TEXT("07_cleanup_hud"), Start, StartView, 16.8f, false, true }
     };
-    if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiCourtyard5QA")))
+    const bool bCurbSnow = FParse::Param(FCommandLine::Get(), TEXT("PereulkiCourtyard5CurbSnowQA"));
+    const bool bStreetSnow = FParse::Param(FCommandLine::Get(), TEXT("PereulkiStreetSnowQA"));
+    if ((bCurbSnow || bStreetSnow) && FParse::Param(FCommandLine::Get(), TEXT("PereulkiCurbSnowSharpQA")))
+    {
+        for (const TCHAR* Name : {TEXT("r.ScreenPercentage"), TEXT("r.SecondaryScreenPercentage.GameViewport")})
+        {
+            if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+            {
+                Variable->Set(100.0f, ECVF_SetByCode);
+            }
+        }
+        if (IConsoleVariable* DynamicRes = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode")))
+        {
+            DynamicRes->Set(0, ECVF_SetByCode);
+        }
+        const TArray<UTexture2D*> Textures = SnowCaptureTextures();
+        for (UTexture2D* Texture : Textures)
+        {
+            if (!Texture)
+            {
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_VISUAL_QA missing supplied curb snow texture"));
+                FinishVisualVerification(false);
+                return;
+            }
+            Texture->SetForceMipLevelsToBeResident(300.0f);
+        }
+        UE_LOG(LogTemp, Display, TEXT("PEREULKI_VISUAL_QA native scale=100%%, dynamic resolution disabled, %d 2K surface maps requested"), Textures.Num());
+        if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiCurbSnowBefore")))
+        {
+            int32 Hidden = 0;
+            for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
+            {
+                if (Actor->ActorHasTag(TEXT("Pereulki.Courtyard5.CurbSnow")))
+                {
+                    Actor->SetActorHiddenInGame(true);
+                    ++Hidden;
+                }
+            }
+            if (Hidden != 1)
+            {
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_VISUAL_QA baseline requires one snow overlay, found %d"), Hidden);
+                FinishVisualVerification(false);
+                return;
+            }
+        }
+    }
+    if (bStreetSnow)
+    {
+        FString FileName;
+        TArray<FString> Lines;
+        if (!FParse::Value(FCommandLine::Get(), TEXT("PereulkiVisualViews="), FileName) ||
+            !FFileHelper::LoadFileToStringArray(Lines, *FileName) || Lines.IsEmpty() || Lines.Num() > 12)
+        {
+            UE_LOG(LogTemp, Error, TEXT("PEREULKI_VISUAL_QA cannot read street snow views"));
+            FinishVisualVerification(false);
+            return;
+        }
+        VisualShots.Reset();
+        for (const FString& Line : Lines)
+        {
+            TArray<FString> Fields;
+            Line.ParseIntoArrayWS(Fields);
+            if (Fields.Num() != 7 || FPaths::MakeValidFileName(Fields[0]) != Fields[0] ||
+                !Fields[1].IsNumeric() || !Fields[2].IsNumeric() || !Fields[3].IsNumeric() ||
+                !Fields[4].IsNumeric() || !Fields[5].IsNumeric() || !Fields[6].IsNumeric())
+            {
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_VISUAL_QA invalid shot row: %s"), *Line);
+                FinishVisualVerification(false);
+                return;
+            }
+            const FVector Position(FCString::Atod(*Fields[1]), FCString::Atod(*Fields[2]), FCString::Atod(*Fields[3]));
+            const FRotator Rotation(FCString::Atod(*Fields[4]), FCString::Atod(*Fields[5]), 0.0);
+            VisualShots.Add({Fields[0], Position, Rotation, FCString::Atof(*Fields[6])});
+        }
+    }
+    else if (bCurbSnow || FParse::Param(FCommandLine::Get(), TEXT("PereulkiCourtyard5QA")))
     {
         VisualShots.Reset();
         const auto AddCourtyardView = [this, &Query](const TCHAR* Name, const FVector2D& Position,
-            const FVector& Target, const float Hour)
+            const FVector& Target, const float Hour, const double EyeHeight = 162.0)
         {
             const FVector Top(Position.X, Position.Y, 1600);
             FHitResult Floor;
@@ -106,16 +211,26 @@ void APereulkiController::BeginVisualVerification()
                 UE_LOG(LogTemp, Error, TEXT("PEREULKI_VISUAL_QA invalid House 5 floor at %s"), Name);
                 return;
             }
-            const FVector PositionOnFloor = Floor.ImpactPoint + FVector(0, 0, 90);
+            const FVector PositionOnFloor = Floor.ImpactPoint + FVector(0, 0, EyeHeight - 72);
             const FVector Eye = PositionOnFloor + FVector(0, 0, 72);
             VisualShots.Add({ Name, PositionOnFloor, (Target - Eye).Rotation(), Hour });
         };
-        AddCourtyardView(TEXT("01_house5_entry"), FVector2D(1400, -2975), FVector(950, -1900, 410), 13.0f);
-        AddCourtyardView(TEXT("02_house5_drive"), FVector2D(1900, -4140), FVector(1550, -965, 525), 13.0f);
-        AddCourtyardView(TEXT("03_house5_yard"), FVector2D(3200, 3650), FVector(580, 1200, 420), 13.0f);
-        AddCourtyardView(TEXT("04_house5_afternoon"), FVector2D(1400, -2975), FVector(950, -1900, 410), 16.8f);
-        AddCourtyardView(TEXT("05_house5_night"), FVector2D(1400, -2975), FVector(950, -1900, 410), 23.0f);
-        if (VisualShots.Num() != 5)
+        if (bCurbSnow)
+        {
+            AddCourtyardView(TEXT("01_curb_joint"), FVector2D(2825, 3340), FVector(2680, 3320, 17), 13.0f, 118.0);
+            AddCourtyardView(TEXT("02_curb_along"), FVector2D(2810, 3495), FVector(2694, 3225, 15), 13.0f, 116.0);
+            AddCourtyardView(TEXT("03_courtyard"), FVector2D(3200, 3650), FVector(580, 1200, 420), 13.0f);
+            AddCourtyardView(TEXT("04_island_curb"), FVector2D(2890, 3330), FVector(3012, 3210, 22), 13.0f, 116.0);
+        }
+        else
+        {
+            AddCourtyardView(TEXT("01_house5_entry"), FVector2D(1400, -2975), FVector(950, -1900, 410), 13.0f);
+            AddCourtyardView(TEXT("02_house5_drive"), FVector2D(1900, -4140), FVector(1550, -965, 525), 13.0f);
+            AddCourtyardView(TEXT("03_house5_yard"), FVector2D(3200, 3650), FVector(580, 1200, 420), 13.0f);
+            AddCourtyardView(TEXT("04_house5_afternoon"), FVector2D(1400, -2975), FVector(950, -1900, 410), 16.8f);
+            AddCourtyardView(TEXT("05_house5_night"), FVector2D(1400, -2975), FVector(950, -1900, 410), 23.0f);
+        }
+        if (VisualShots.Num() != (bCurbSnow ? 4 : 5))
         {
             FinishVisualVerification(false);
             return;
@@ -199,6 +314,20 @@ void APereulkiController::TickVisualVerification()
     if (Elapsed < VisualWarmup + VisualSample || FrameSamples.Num() < 3)
     {
         return;
+    }
+    if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiCurbSnowSharpQA")))
+    {
+        if (!SnowTexturesReady())
+        {
+            if (Elapsed > VisualWarmup + VisualSample + 30.0)
+            {
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_VISUAL_QA full curb snow texture mips did not become resident"));
+                FinishVisualVerification(false);
+            }
+            return;
+        }
+        UE_LOG(LogTemp, Display, TEXT("PEREULKI_VISUAL_QA supplied surface textures fully resident for %s"),
+            *VisualShots[VisualIndex].Name);
     }
     const FVisualShot& Shot = VisualShots[VisualIndex];
     FrameSamples.Sort();
