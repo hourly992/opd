@@ -82,6 +82,7 @@ private:
     float Hour = 16.8f;
     float TimeUntilSkyUpdate = 0;
     int32 OutlineBlendableIndex = INDEX_NONE;
+    bool bWinterAtmosphere = false;
 
     void GatherNightActors();
     void LoadWindowEmitters();

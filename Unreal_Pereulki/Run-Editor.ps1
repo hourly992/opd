@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Courtyard5', 'VerifyCourtyard5', 'Open', 'Play')]
+    [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Courtyard5', 'VerifyCourtyard5',
+                 'Courtyard5Winter', 'VerifyCourtyard5Winter', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -44,6 +45,8 @@ $script = switch ($Mode) {
     'Navigation' { 'validate_street_navigation.py' }
     'Courtyard5' { 'courtyard5.py' }
     'VerifyCourtyard5' { 'courtyard5.py' }
+    'Courtyard5Winter' { 'courtyard5_winter.py' }
+    'VerifyCourtyard5Winter' { 'courtyard5_winter.py' }
 }
 $script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
 $saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
@@ -57,6 +60,11 @@ if ($Mode -in 'Courtyard5', 'VerifyCourtyard5') {
     $env:PEREULKI_COURTYARD5_VERIFY = if ($Mode -eq 'VerifyCourtyard5') { '1' } else { '0' }
     $leaf = if ($Mode -eq 'VerifyCourtyard5') { 'Verified.json' } else { 'Applied.json' }
     $report = Join-Path (Join-Path $saved 'Courtyard5') $leaf
+}
+if ($Mode -in 'Courtyard5Winter', 'VerifyCourtyard5Winter') {
+    $env:PEREULKI_WINTER_VERIFY = if ($Mode -eq 'VerifyCourtyard5Winter') { '1' } else { '0' }
+    $leaf = if ($Mode -eq 'VerifyCourtyard5Winter') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'Courtyard5Winter') $leaf
 }
 $log = Join-Path $saved "Pereulki-$Mode.log"
 $before = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue

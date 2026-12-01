@@ -42,3 +42,16 @@ python .\Scripts\export\prepare_courtyard5_facades.py .
 ```
 
 Генератор находит подоконники в исходных мешах и записывает две маски подтёков. Импорт применяет варианты материалов фасадов, остекления, покрытий и растительности, затем добавляет пять декалей. Инструмент проверяет исходные трансформации, меши и коллизии перед сохранением. Для пяти контрольных ракурсов добавьте `-PereulkiCourtyard5QA` к `-PereulkiVisualQA`.
+
+### Зимний двор
+
+После подготовки предыдущей версии двора соберите карты материалов из ZIP `snow_02_8k.blend.zip`, `snow_01_8k.blend.zip` и `asphalt_snow_8k.blend.zip`. Конвертер использует локальный FFmpeg, его путь можно указать параметром `--ffmpeg`.
+
+```powershell
+python .\Scripts\export\prepare_courtyard5_supplied.py "$env:USERPROFILE\Downloads" .\Transfer\Courtyard5\Winter\Supplied
+python .\Scripts\unreal\courtyard5_winter_field.py .\Transfer
+.\Run-Editor.ps1 -Mode Courtyard5Winter
+.\Run-Editor.ps1 -Mode VerifyCourtyard5Winter
+```
+
+Фасады, осадки на земле и материалы растительности ограничены зоной двора №5. Модель облачности и настройки освещения действуют на карту Street. Сезон запускается по назначенному материалу неба, без новых настроек игрового процесса.

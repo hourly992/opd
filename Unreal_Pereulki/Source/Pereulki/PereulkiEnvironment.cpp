@@ -25,6 +25,7 @@
 namespace
 {
     const FName NightBlend(TEXT("NightBlend"));
+    const FName WinterDaylight(TEXT("Daylight"));
     constexpr int32 WindowLightBudget = 6;
 
     template <typename ActorType>
@@ -101,6 +102,7 @@ void APereulkiEnvironment::BeginPlay()
     {
         FindOrSpawn<ASkyAtmosphere>(World, TEXT("Pereulki.Atmosphere"));
     }
+    GatherNightActors();
 
     if (Sun)
     {
@@ -110,7 +112,15 @@ void APereulkiEnvironment::BeginPlay()
         Light->SetAtmosphereSunLightIndex(0);
         Light->SetForwardShadingPriority(20);
         Light->SetUseTemperature(true);
-        Light->SetLightSourceAngle(3.2f);
+        Light->SetLightSourceAngle(bWinterAtmosphere ? 24.0f : 3.2f);
+        if (bWinterAtmosphere)
+        {
+            Light->SetAtmosphereSunLight(false);
+            Light->SetAtmosphereSunDiskColorScale(FLinearColor::Black);
+            Light->SetLightColor(FLinearColor(0.97f, 0.99f, 1.0f));
+            Light->SetUseTemperature(false);
+            Light->SetSpecularScale(0.12f);
+        }
     }
     if (Moon)
     {
@@ -120,13 +130,18 @@ void APereulkiEnvironment::BeginPlay()
         Light->SetAtmosphereSunLightIndex(1);
         Light->SetForwardShadingPriority(10);
         Light->SetLightColor(FLinearColor(0.72f, 0.83f, 1.0f));
+        if (bWinterAtmosphere)
+        {
+            Light->SetAtmosphereSunDiskColorScale(FLinearColor::Black);
+        }
     }
     if (Sky)
     {
         USkyLightComponent* Light = Sky->GetLightComponent();
         Light->SetMobility(EComponentMobility::Movable);
         Light->SetRealTimeCaptureEnabled(true);
-        Light->SetLowerHemisphereColor(FLinearColor(0.145f, 0.155f, 0.17f));
+        Light->SetLowerHemisphereColor(bWinterAtmosphere ? FLinearColor(0.19f, 0.19f, 0.185f) :
+            FLinearColor(0.145f, 0.155f, 0.17f));
     }
     if (Fog)
     {
@@ -135,6 +150,13 @@ void APereulkiEnvironment::BeginPlay()
         FogComponent->SetVolumetricFog(true);
         FogComponent->SetVolumetricFogScatteringDistribution(0.42f);
         FogComponent->SetVolumetricFogDistance(20000.0f);
+        if (bWinterAtmosphere)
+        {
+            FogComponent->SetFogHeightFalloff(0.24f);
+            FogComponent->SetStartDistance(450.0f);
+            FogComponent->SetFogMaxOpacity(0.61f);
+            FogComponent->SetVolumetricFogScatteringDistribution(0.22f);
+        }
     }
 
     PostProcess = World->SpawnActor<APostProcessVolume>();
@@ -151,13 +173,19 @@ void APereulkiEnvironment::BeginPlay()
         Settings.AutoExposureBias = -0.3f;
         Settings.bOverride_WhiteTemp = true;
         Settings.WhiteTemp = 6500.0f;
+        if (bWinterAtmosphere)
+        {
+            Settings.bOverride_BloomIntensity = true;
+            Settings.BloomIntensity = 0.20f;
+            Settings.bOverride_LocalExposureShadowContrastScale = true;
+            Settings.LocalExposureShadowContrastScale = 0.86f;
+        }
         if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr,
             TEXT("/Game/Pereulki/Gameplay/M_PickupOutline.M_PickupOutline")))
         {
             OutlineBlendableIndex = Settings.WeightedBlendables.Array.Add(FWeightedBlendable(0.0f, Outline));
         }
     }
-    GatherNightActors();
     LoadWindowEmitters();
     ApplyTime(true);
 }
@@ -206,6 +234,11 @@ void APereulkiEnvironment::GatherNightActors()
                     if (!Material || !Material->GetScalarParameterValue(FMaterialParameterInfo(NightBlend), InitialBlend))
                     {
                         continue;
+                    }
+                    float DaylightParameter = 0.0f;
+                    if (bStars && Material->GetScalarParameterValue(FMaterialParameterInfo(WinterDaylight), DaylightParameter))
+                    {
+                        bWinterAtmosphere = true;
                     }
                     UMaterialInstanceDynamic*& Dynamic = SharedMaterials.FindOrAdd(Material);
                     if (!Dynamic)
@@ -423,16 +456,18 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     const float Night = 1 - Rise(-9, 3, Elevation);
     const float DeepNight = 1 - Rise(-14, -10, Elevation);
     const float Stars = 1 - Rise(-15, -4, Elevation);
-    constexpr float ClearDayLux = 34500.0f;
-    constexpr float SkyExposureLux = 8500.0f;
-    const float SunLux = FMath::Lerp(4400.0f, ClearDayLux, HighSun) * Rise(-4, 8, Elevation);
+    const float ClearDayLux = bWinterAtmosphere ? 1500.0f : 34500.0f;
+    const float SkyExposureLux = bWinterAtmosphere ? 4800.0f : 8500.0f;
+    const float SunLux = FMath::Lerp(bWinterAtmosphere ? 300.0f : 4400.0f, ClearDayLux, HighSun) * Rise(-4, 8, Elevation);
     if (Sun)
     {
         ULightComponent* Light = Sun->GetLightComponent();
         Sun->SetActorRotation((-Direction).Rotation());
         // Keep visible warmth near the horizon while afternoon light stays neutral.
-        const float SunTemperature = FMath::Lerp(3950.0f, 6400.0f, Rise(-1, 14, Elevation));
-        Light->SetTemperature(SunTemperature);
+        if (!bWinterAtmosphere)
+        {
+            Light->SetTemperature(FMath::Lerp(3950.0f, 6400.0f, Rise(-1, 14, Elevation)));
+        }
         SetIntensity(*Light, SunLux);
     }
     if (Moon)
@@ -444,7 +479,8 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     {
         // A narrow EV100 interval reveals shaded detail without raising night exposure.
         const float CivilExposure = FMath::Lerp(1.7f, 7.7f, Rise(-13.0f, 2.0f, Elevation));
-        const float DayExposure = 12.53f + FMath::Log2((SunLux + SkyExposureLux) / (ClearDayLux + SkyExposureLux));
+        const float DayEV = bWinterAtmosphere ? 10.48f : 12.53f;
+        const float DayExposure = DayEV + FMath::Log2((SunLux + SkyExposureLux) / (ClearDayLux + SkyExposureLux));
         const float ExposureEV = FMath::Lerp(CivilExposure, DayExposure, Rise(0.0f, 12.0f, Elevation));
         const float Adaptation = 0.16f * Rise(3.0f, 18.0f, Elevation);
         PostProcess->Settings.AutoExposureMinBrightness = ExposureEV - Adaptation;
@@ -456,14 +492,24 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     }
     if (Sky)
     {
-        Sky->GetLightComponent()->SetIntensity(FMath::Lerp(0.8f, 2.35f, Day));
+        Sky->GetLightComponent()->SetIntensity(FMath::Lerp(0.8f, bWinterAtmosphere ? 3.0f : 2.35f, Day));
     }
     if (Fog)
     {
         UExponentialHeightFogComponent* Component = Fog->GetComponent();
-        Component->SetFogDensity(FMath::Lerp(0.018f, 0.026f, Day));
-        Component->SetDirectionalInscatteringColor(FMath::Lerp(
-            FLinearColor(0.035f, 0.052f, 0.078f), FLinearColor(0.59f, 0.63f, 0.69f), Day));
+        if (bWinterAtmosphere)
+        {
+            Component->SetFogDensity(FMath::Lerp(0.033f, 0.092f, Day));
+            Component->SetFogInscatteringColor(FMath::Lerp(
+                FLinearColor(0.025f, 0.029f, 0.033f), FLinearColor(0.58f, 0.60f, 0.61f), Day));
+            Component->SetDirectionalInscatteringColor(FLinearColor::Black);
+        }
+        else
+        {
+            Component->SetFogDensity(FMath::Lerp(0.018f, 0.026f, Day));
+            Component->SetDirectionalInscatteringColor(FMath::Lerp(
+                FLinearColor(0.035f, 0.052f, 0.078f), FLinearColor(0.59f, 0.63f, 0.69f), Day));
+        }
     }
     for (const FManagedLight& Entry : NightLamps)
     {
@@ -483,8 +529,9 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     {
         if (ULightComponent* Light = Entry.Light.Get())
         {
-            const float SunFill = 0.36f * Rise(0, 11, Elevation);
-            const float TwilightFill = 0.032f * Rise(-12, 0, Elevation) * (1 - Rise(1, 12, Elevation));
+            const float SunFill = (bWinterAtmosphere ? 0.065f : 0.36f) * Rise(0, 11, Elevation);
+            const float TwilightFill = (bWinterAtmosphere ? 0.018f : 0.032f) *
+                Rise(-12, 0, Elevation) * (1 - Rise(1, 12, Elevation));
             const float NightFill = 0.00125f * (1 - Rise(-12, -3, Elevation));
             Light->SetLightColor(FMath::Lerp(FLinearColor(0.49f, 0.62f, 0.84f),
                                             FLinearColor(0.96f, 0.98f, 1.0f), Day));
@@ -498,6 +545,10 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     for (UMaterialInstanceDynamic* Material : StarMaterials)
     {
         Material->SetScalarParameterValue(NightBlend, Stars);
+        if (bWinterAtmosphere)
+        {
+            Material->SetScalarParameterValue(WinterDaylight, Rise(-3.0f, 13.0f, Elevation));
+        }
     }
     UpdateWindowSpill(Night, DeepNight);
 }
