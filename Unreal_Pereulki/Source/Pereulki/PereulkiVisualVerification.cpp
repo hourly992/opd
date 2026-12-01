@@ -92,6 +92,35 @@ void APereulkiController::BeginVisualVerification()
         { TEXT("06_bus_stop_night"), Start, StartView, 23.0f },
         { TEXT("07_cleanup_hud"), Start, StartView, 16.8f, false, true }
     };
+    if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiCourtyard5QA")))
+    {
+        VisualShots.Reset();
+        const auto AddCourtyardView = [this, &Query](const TCHAR* Name, const FVector2D& Position,
+            const FVector& Target, const float Hour)
+        {
+            const FVector Top(Position.X, Position.Y, 1600);
+            FHitResult Floor;
+            if (!GetWorld()->LineTraceSingleByChannel(Floor, Top, Top - FVector(0, 0, 2600),
+                ECC_WorldStatic, Query) || Floor.ImpactPoint.Z > 300)
+            {
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_VISUAL_QA invalid House 5 floor at %s"), Name);
+                return;
+            }
+            const FVector PositionOnFloor = Floor.ImpactPoint + FVector(0, 0, 90);
+            const FVector Eye = PositionOnFloor + FVector(0, 0, 72);
+            VisualShots.Add({ Name, PositionOnFloor, (Target - Eye).Rotation(), Hour });
+        };
+        AddCourtyardView(TEXT("01_house5_entry"), FVector2D(1400, -2975), FVector(950, -1900, 410), 13.0f);
+        AddCourtyardView(TEXT("02_house5_drive"), FVector2D(1900, -4140), FVector(1550, -965, 525), 13.0f);
+        AddCourtyardView(TEXT("03_house5_yard"), FVector2D(3200, 3650), FVector(580, 1200, 420), 13.0f);
+        AddCourtyardView(TEXT("04_house5_afternoon"), FVector2D(1400, -2975), FVector(950, -1900, 410), 16.8f);
+        AddCourtyardView(TEXT("05_house5_night"), FVector2D(1400, -2975), FVector(950, -1900, 410), 23.0f);
+        if (VisualShots.Num() != 5)
+        {
+            FinishVisualVerification(false);
+            return;
+        }
+    }
     NextVisualShot();
 #endif
 }

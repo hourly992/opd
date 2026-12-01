@@ -110,6 +110,7 @@ void APereulkiEnvironment::BeginPlay()
         Light->SetAtmosphereSunLightIndex(0);
         Light->SetForwardShadingPriority(20);
         Light->SetUseTemperature(true);
+        Light->SetLightSourceAngle(3.2f);
     }
     if (Moon)
     {
@@ -125,7 +126,7 @@ void APereulkiEnvironment::BeginPlay()
         USkyLightComponent* Light = Sky->GetLightComponent();
         Light->SetMobility(EComponentMobility::Movable);
         Light->SetRealTimeCaptureEnabled(true);
-        Light->SetLowerHemisphereColor(FLinearColor(0.13f, 0.16f, 0.21f));
+        Light->SetLowerHemisphereColor(FLinearColor(0.145f, 0.155f, 0.17f));
     }
     if (Fog)
     {
@@ -148,6 +149,8 @@ void APereulkiEnvironment::BeginPlay()
         Settings.bOverride_AutoExposureMaxBrightness = true;
         Settings.bOverride_AutoExposureBias = true;
         Settings.AutoExposureBias = -0.3f;
+        Settings.bOverride_WhiteTemp = true;
+        Settings.WhiteTemp = 6500.0f;
         if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr,
             TEXT("/Game/Pereulki/Gameplay/M_PickupOutline.M_PickupOutline")))
         {
@@ -355,17 +358,21 @@ void APereulkiEnvironment::UpdateWindowSpill(const float Night, const float Deep
         if (Closest.IsValidIndex(Index))
         {
             const FWindowEmitter& Window = *Closest[Index].Window;
+            const bool bCourtyard5 = FMath::Abs(Window.Center.X) <= 2700.0 &&
+                FMath::Abs(Window.Center.Y) <= 2075.0;
             const FVector Contact = Window.Center + Window.Normal * FMath::Clamp(Window.Width * 0.48, 42.0, 78.0) +
                 FVector(0, 0, Window.Height * 0.10);
             const FVector Outward = (Window.Normal - FVector(0, 0, 0.47)).GetSafeNormal();
-            const FVector TowardSill = (Window.Center - FVector(0, 0, Window.Height * 0.40) - Contact).GetSafeNormal();
+            const float SillDrop = bCourtyard5 ? 0.64f : 0.40f;
+            const FVector TowardSill = (Window.Center - FVector(0, 0, Window.Height * SillDrop) - Contact).GetSafeNormal();
             Source->SetActorLocationAndRotation(FMath::Lerp(Window.Center + Window.Normal * 28, Contact, DeepNight),
                 FMath::Lerp(Outward, TowardSill, DeepNight).Rotation());
             Light->SetAttenuationRadius(FMath::Lerp(360.0f, 180.0f, DeepNight));
             Light->SetInnerConeAngle(FMath::Lerp(28.5f, 36.0f, DeepNight));
             Light->SetOuterConeAngle(FMath::Lerp(52.5f, 57.0f, DeepNight));
+            Light->SetSpecularScale(bCourtyard5 ? 0.18f : 1.0f);
             const float Brightness = FMath::Clamp(17.0 + Window.Width * Window.Height * 0.0006, 20.0, 34.0);
-            SetIntensity(*Light, Weight * Brightness * FMath::Lerp(1.0f, 2.8f, DeepNight));
+            SetIntensity(*Light, Weight * Brightness * FMath::Lerp(1.0f, bCourtyard5 ? 1.75f : 2.8f, DeepNight));
         }
         else
         {
@@ -416,12 +423,17 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     const float Night = 1 - Rise(-9, 3, Elevation);
     const float DeepNight = 1 - Rise(-14, -10, Elevation);
     const float Stars = 1 - Rise(-15, -4, Elevation);
+    constexpr float ClearDayLux = 34500.0f;
+    constexpr float SkyExposureLux = 8500.0f;
+    const float SunLux = FMath::Lerp(4400.0f, ClearDayLux, HighSun) * Rise(-4, 8, Elevation);
     if (Sun)
     {
         ULightComponent* Light = Sun->GetLightComponent();
         Sun->SetActorRotation((-Direction).Rotation());
-        Light->SetTemperature(FMath::Lerp(Hour < 13.0f ? 3550.0f : 3150.0f, 5700.0f, HighSun));
-        SetIntensity(*Light, FMath::Lerp(4400.0f, 57000.0f, HighSun) * Rise(-4, 8, Elevation));
+        // Keep visible warmth near the horizon while afternoon light stays neutral.
+        const float SunTemperature = FMath::Lerp(3950.0f, 6400.0f, Rise(-1, 14, Elevation));
+        Light->SetTemperature(SunTemperature);
+        SetIntensity(*Light, SunLux);
     }
     if (Moon)
     {
@@ -430,12 +442,13 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     }
     if (PostProcess)
     {
-        // UE interprets equal histogram bounds as fixed exposure. Use the extended
-        // EV100 range so physical sunlight and starlight share the same settings.
+        // A narrow EV100 interval reveals shaded detail without raising night exposure.
         const float CivilExposure = FMath::Lerp(1.7f, 7.7f, Rise(-13.0f, 2.0f, Elevation));
-        const float ExposureEV = FMath::Lerp(CivilExposure, 13.05f, Rise(2.0f, 24.0f, Elevation));
-        PostProcess->Settings.AutoExposureMinBrightness = ExposureEV;
-        PostProcess->Settings.AutoExposureMaxBrightness = ExposureEV;
+        const float DayExposure = 12.53f + FMath::Log2((SunLux + SkyExposureLux) / (ClearDayLux + SkyExposureLux));
+        const float ExposureEV = FMath::Lerp(CivilExposure, DayExposure, Rise(0.0f, 12.0f, Elevation));
+        const float Adaptation = 0.16f * Rise(3.0f, 18.0f, Elevation);
+        PostProcess->Settings.AutoExposureMinBrightness = ExposureEV - Adaptation;
+        PostProcess->Settings.AutoExposureMaxBrightness = ExposureEV + Adaptation;
     }
     if (!bUpdateNightMaterials)
     {
@@ -443,14 +456,14 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     }
     if (Sky)
     {
-        Sky->GetLightComponent()->SetIntensity(FMath::Lerp(0.8f, 1.65f, Day));
+        Sky->GetLightComponent()->SetIntensity(FMath::Lerp(0.8f, 2.35f, Day));
     }
     if (Fog)
     {
         UExponentialHeightFogComponent* Component = Fog->GetComponent();
         Component->SetFogDensity(FMath::Lerp(0.018f, 0.026f, Day));
         Component->SetDirectionalInscatteringColor(FMath::Lerp(
-            FLinearColor(0.035f, 0.052f, 0.078f), FLinearColor(0.54f, 0.62f, 0.75f), Day));
+            FLinearColor(0.035f, 0.052f, 0.078f), FLinearColor(0.59f, 0.63f, 0.69f), Day));
     }
     for (const FManagedLight& Entry : NightLamps)
     {
@@ -470,11 +483,11 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     {
         if (ULightComponent* Light = Entry.Light.Get())
         {
-            const float SunFill = 0.52f * Rise(0, 11, Elevation);
+            const float SunFill = 0.36f * Rise(0, 11, Elevation);
             const float TwilightFill = 0.032f * Rise(-12, 0, Elevation) * (1 - Rise(1, 12, Elevation));
             const float NightFill = 0.00125f * (1 - Rise(-12, -3, Elevation));
             Light->SetLightColor(FMath::Lerp(FLinearColor(0.49f, 0.62f, 0.84f),
-                                            FLinearColor(0.90f, 0.94f, 1.0f), Day));
+                                            FLinearColor(0.96f, 0.98f, 1.0f), Day));
             SetIntensity(*Light, Entry.Intensity * (SunFill + TwilightFill + NightFill));
         }
     }

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Open', 'Play')]
+    [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Courtyard5', 'VerifyCourtyard5', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -42,6 +42,8 @@ $script = switch ($Mode) {
     'Import' { 'import_street.py' }
     'Verify' { 'verify_street.py' }
     'Navigation' { 'validate_street_navigation.py' }
+    'Courtyard5' { 'courtyard5.py' }
+    'VerifyCourtyard5' { 'courtyard5.py' }
 }
 $script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
 $saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
@@ -50,6 +52,11 @@ $report = Join-Path $saved "Street$Mode.json"
 if ($Mode -eq 'Navigation') {
     $report = Join-Path $saved 'StreetNavigationUE.json'
     $env:PEREULKI_NAV_REPORT = $report
+}
+if ($Mode -in 'Courtyard5', 'VerifyCourtyard5') {
+    $env:PEREULKI_COURTYARD5_VERIFY = if ($Mode -eq 'VerifyCourtyard5') { '1' } else { '0' }
+    $leaf = if ($Mode -eq 'VerifyCourtyard5') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'Courtyard5') $leaf
 }
 $log = Join-Path $saved "Pereulki-$Mode.log"
 $before = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue
@@ -72,7 +79,7 @@ if ($Mode -eq 'Navigation') {
 Write-Output "Report $report"
 Write-Output "Log $log"
 $succeeded = if ($Mode -eq 'Navigation') { $result.passed -eq $result.probes } else {
-    $result.status -in ('imported', 'verified')
+    $result.status -in ('imported', 'verified', 'applied')
 }
 if ($process.ExitCode -ne 0 -or !$succeeded) {
     throw "Unreal $Mode did not complete all checks. Exit $($process.ExitCode). Check $report"
