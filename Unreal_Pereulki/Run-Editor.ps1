@@ -3,7 +3,8 @@ param(
     [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Courtyard5', 'VerifyCourtyard5',
                  'Courtyard5Winter', 'VerifyCourtyard5Winter', 'Courtyard5CurbSnow',
                  'VerifyCourtyard5CurbSnow', 'StreetSnow', 'VerifyStreetSnow',
-                 'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall', 'Open', 'Play')]
+                 'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall',
+                 'StreetSnowfall', 'VerifyStreetSnowfall', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -55,6 +56,8 @@ $script = switch ($Mode) {
     'VerifyStreetSnow' { 'street_snow.py' }
     'Courtyard5Snowfall' { 'courtyard5_snowfall.py' }
     'VerifyCourtyard5Snowfall' { 'courtyard5_snowfall.py' }
+    'StreetSnowfall' { 'courtyard5_snowfall.py' }
+    'VerifyStreetSnowfall' { 'courtyard5_snowfall.py' }
 }
 $script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
 $saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
@@ -84,10 +87,12 @@ if ($Mode -in 'StreetSnow', 'VerifyStreetSnow') {
     $leaf = if ($Mode -eq 'VerifyStreetSnow') { 'Verified.json' } else { 'Applied.json' }
     $report = Join-Path (Join-Path $saved 'StreetSnow') $leaf
 }
-if ($Mode -in 'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall') {
-    $env:PEREULKI_SNOWFALL_VERIFY = if ($Mode -eq 'VerifyCourtyard5Snowfall') { '1' } else { '0' }
-    $leaf = if ($Mode -eq 'VerifyCourtyard5Snowfall') { 'Verified.json' } else { 'Applied.json' }
-    $report = Join-Path (Join-Path $saved 'Courtyard5Snowfall') $leaf
+if ($Mode -like '*Snowfall') {
+    $env:PEREULKI_SNOWFALL_VERIFY = if ($Mode -like 'Verify*') { '1' } else { '0' }
+    $env:PEREULKI_SNOWFALL_SCOPE = if ($Mode -like '*StreetSnowfall') { 'street' } else { 'courtyard' }
+    $directory = if ($env:PEREULKI_SNOWFALL_SCOPE -eq 'street') { 'StreetSnowfall' } else { 'Courtyard5Snowfall' }
+    $leaf = if ($env:PEREULKI_SNOWFALL_VERIFY -eq '1') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved $directory) $leaf
 }
 $log = Join-Path $saved "Pereulki-$Mode.log"
 $before = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue

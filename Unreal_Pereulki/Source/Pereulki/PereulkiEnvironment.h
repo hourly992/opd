@@ -59,7 +59,10 @@ private:
     TArray<TObjectPtr<UMaterialInstanceDynamic>> StarMaterials;
 
     UPROPERTY()
-    TObjectPtr<UMaterialInstanceDynamic> CourtyardSnowfall;
+    TObjectPtr<UMaterialInstanceDynamic> SnowfallMaterial;
+
+    TWeakObjectPtr<AActor> SnowfallField;
+    double SnowCellSize = 0;
 
     UPROPERTY()
     TArray<TObjectPtr<ASpotLight>> WindowSpillPool;
@@ -88,6 +91,7 @@ private:
     bool bWinterAtmosphere = false;
 
     void GatherNightActors();
+    void UpdateSnowfallField();
     void LoadWindowEmitters();
     void UpdateWindowSpill(float Night, float DeepNight);
     void ApplyTime(bool bUpdateNightMaterials);

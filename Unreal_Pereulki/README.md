@@ -81,3 +81,13 @@ python .\Scripts\unreal\street_snow_profile.py .\Transfer .\Transfer\StreetSnow
 .\Run-Editor.ps1 -Mode Courtyard5Snowfall
 .\Run-Editor.ps1 -Mode VerifyCourtyard5Snowfall
 ```
+
+Основная Windows-версия игры собирается из UE5. Примените снегопад на всей карте и соберите отдельный Windows-игрок.
+
+```powershell
+.\Run-Editor.ps1 -Mode StreetSnowfall
+.\Run-Editor.ps1 -Mode VerifyStreetSnowfall
+.\Scripts\Package-Windows.ps1
+```
+
+Исполняемый файл появляется в `Build/Windows/Pereulki.exe`. Сохраняйте остальные папки пакета рядом с ним. Для запуска из лаунчера выберите этот файл в настройках или распакуйте Windows-архив игры в `Game` рядом с лаунчером.

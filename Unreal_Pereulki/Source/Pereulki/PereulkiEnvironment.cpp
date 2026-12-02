@@ -17,7 +17,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -26,8 +28,10 @@ namespace
 {
     const FName NightBlend(TEXT("NightBlend"));
     const FName WinterDaylight(TEXT("Daylight"));
-    const FName SnowfallTag(TEXT("Pereulki.Courtyard5.Snowfall"));
+    const FName CourtyardSnowfallTag(TEXT("Pereulki.Courtyard5.Snowfall"));
+    const FName StreetSnowfallTag(TEXT("Pereulki.Weather.StreetSnowfall"));
     const FName SnowfallSkyBrightness(TEXT("SkyBrightness"));
+    const FName SnowfallCellSize(TEXT("SnowCellSizeCm"));
     constexpr int32 WindowLightBudget = 6;
 
     template <typename ActorType>
@@ -122,7 +126,7 @@ void APereulkiEnvironment::BeginPlay()
             Light->SetLightColor(FLinearColor(0.97f, 0.99f, 1.0f));
             Light->SetUseTemperature(false);
             Light->SetSpecularScale(0.12f);
-            if (CourtyardSnowfall)
+            if (SnowfallMaterial)
             {
                 Light->SetLightSourceAngle(42.0f);
                 Light->SetLightColor(FLinearColor(0.985f, 0.993f, 1.0f));
@@ -204,11 +208,20 @@ void APereulkiEnvironment::GatherNightActors()
     TMap<UMaterialInterface*, UMaterialInstanceDynamic*> SharedStarMaterials;
     for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
     {
-        if (Actor->ActorHasTag(SnowfallTag))
+        const bool bStreetSnowfall = Actor->ActorHasTag(StreetSnowfallTag);
+        if (bStreetSnowfall || Actor->ActorHasTag(CourtyardSnowfallTag))
         {
             if (UMeshComponent* Snow = Actor->FindComponentByClass<UMeshComponent>())
             {
-                CourtyardSnowfall = Snow->CreateDynamicMaterialInstance(0);
+                SnowfallMaterial = Snow->CreateDynamicMaterialInstance(0);
+                float Size = 0.0f;
+                if (bStreetSnowfall && SnowfallMaterial &&
+                    SnowfallMaterial->GetScalarParameterValue(FMaterialParameterInfo(SnowfallCellSize), Size) &&
+                    Size > 0.0f)
+                {
+                    SnowfallField = *Actor;
+                    SnowCellSize = Size;
+                }
             }
         }
         const bool bLamp = Actor->ActorHasTag(TEXT("Pereulki.NightLamp"));
@@ -266,6 +279,33 @@ void APereulkiEnvironment::GatherNightActors()
             }
         }
     }
+}
+
+void APereulkiEnvironment::UpdateSnowfallField()
+{
+    AActor* Field = SnowfallField.Get();
+    const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+    if (!Field || !Player || !Player->PlayerCameraManager)
+    {
+        return;
+    }
+    FVector Eye;
+    FRotator View;
+    Player->GetPlayerViewPoint(Eye, View);
+    const FVector Position = Field->GetActorLocation();
+    const FVector Center(FMath::GridSnap(Eye.X, SnowCellSize), FMath::GridSnap(Eye.Y, SnowCellSize), Position.Z);
+    if (Center == Position)
+    {
+        return;
+    }
+    Field->SetActorLocation(Center, false, nullptr, ETeleportType::TeleportPhysics);
+#if !UE_BUILD_SHIPPING
+    if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiStreetSnowQA")))
+    {
+        UE_LOG(LogTemp, Display, TEXT("PEREULKI_STREET_SNOWFALL eye=%s field=%s"),
+            *Eye.ToString(), *Field->GetActorLocation().ToString());
+    }
+#endif
 }
 
 void APereulkiEnvironment::SetPickupOutlineEnabled(const bool bEnabled)
@@ -441,6 +481,7 @@ void APereulkiEnvironment::SetHour(const float Value)
 void APereulkiEnvironment::Tick(const float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    UpdateSnowfallField();
     if (!bClockPaused)
     {
         Hour = FMath::Fmod(Hour + DeltaSeconds * 24.0f / (60.0f * FMath::Max(1.0f, DayLengthMinutes)), 24.0f);
@@ -471,7 +512,7 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
     const float Night = 1 - Rise(-9, 3, Elevation);
     const float DeepNight = 1 - Rise(-14, -10, Elevation);
     const float Stars = 1 - Rise(-15, -4, Elevation);
-    const bool bSnowfallOvercast = bWinterAtmosphere && CourtyardSnowfall != nullptr;
+    const bool bSnowfallOvercast = bWinterAtmosphere && SnowfallMaterial != nullptr;
     const float ClearDayLux = bSnowfallOvercast ? 320.0f : (bWinterAtmosphere ? 1500.0f : 34500.0f);
     const float SkyExposureLux = bSnowfallOvercast ? 5300.0f : (bWinterAtmosphere ? 4800.0f : 8500.0f);
     const float LowSunLux = bSnowfallOvercast ? 95.0f : (bWinterAtmosphere ? 300.0f : 4400.0f);
@@ -577,9 +618,9 @@ void APereulkiEnvironment::ApplyTime(const bool bUpdateNightMaterials)
             Material->SetScalarParameterValue(WinterDaylight, Rise(-3.0f, 13.0f, Elevation));
         }
     }
-    if (CourtyardSnowfall)
+    if (SnowfallMaterial)
     {
-        CourtyardSnowfall->SetScalarParameterValue(SnowfallSkyBrightness, FMath::Lerp(0.002f, 1.0f, Day));
+        SnowfallMaterial->SetScalarParameterValue(SnowfallSkyBrightness, FMath::Lerp(0.002f, 1.0f, Day));
     }
     UpdateWindowSpill(Night, DeepNight);
 }
