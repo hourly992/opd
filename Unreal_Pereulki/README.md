@@ -138,3 +138,13 @@ python .\Scripts\unreal\street_snow_scans_layout.py .\Transfer
 .\Run-Editor.ps1 -Mode StreetSnowScans
 .\Run-Editor.ps1 -Mode VerifyStreetSnowScans
 ```
+
+### Зимняя палитра фасадов дома №5
+
+Три локальные карты Base Color получены из исходных текстур красного кирпича, светлой кладки и цоколя. Они назначаются на 14 фасадных слотов дома №5 и трёх соседних корпусов. Исходные параметры рельефа, шероховатости и масштаба текстур сохраняются. Выполняйте после настройки существующей зимней карты.
+
+```powershell
+python .\Scripts\export\prepare_house5_winter_palette.py .\Transfer
+.\Run-Editor.ps1 -Mode House5WinterPalette
+.\Run-Editor.ps1 -Mode VerifyHouse5WinterPalette
+```

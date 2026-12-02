@@ -6,7 +6,8 @@ param(
                  'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall',
                  'StreetSnowfall', 'VerifyStreetSnowfall', 'WinterMenu',
                  'StreetNoGrass', 'VerifyStreetNoGrass', 'House5SnowDetails',
-                 'VerifyHouse5SnowDetails', 'StreetSnowScans', 'VerifyStreetSnowScans', 'Open', 'Play')]
+                 'VerifyHouse5SnowDetails', 'StreetSnowScans', 'VerifyStreetSnowScans',
+                 'House5WinterPalette', 'VerifyHouse5WinterPalette', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -68,6 +69,8 @@ $script = switch ($Mode) {
     'VerifyStreetNoGrass' { 'street_no_grass.py' }
     'House5SnowDetails' { 'house5_snow_details.py' }
     'VerifyHouse5SnowDetails' { 'house5_snow_details.py' }
+    'House5WinterPalette' { 'house5_winter_palette.py' }
+    'VerifyHouse5WinterPalette' { 'house5_winter_palette.py' }
     'StreetSnowScans' { 'street_snow_scans.py' }
     'VerifyStreetSnowScans' { 'street_snow_scans.py' }
 }
@@ -89,6 +92,11 @@ if ($Mode -in @('House5SnowDetails', 'VerifyHouse5SnowDetails')) {
     $env:PEREULKI_HOUSE5_DETAIL_VERIFY = if ($Mode -eq 'VerifyHouse5SnowDetails') { '1' } else { '0' }
     $leaf = if ($Mode -eq 'VerifyHouse5SnowDetails') { 'Verified.json' } else { 'Applied.json' }
     $report = Join-Path (Join-Path $saved 'House5SnowDetails') $leaf
+}
+if ($Mode -in @('House5WinterPalette', 'VerifyHouse5WinterPalette')) {
+    $env:PEREULKI_HOUSE5_PALETTE_VERIFY = if ($Mode -eq 'VerifyHouse5WinterPalette') { '1' } else { '0' }
+    $leaf = if ($Mode -eq 'VerifyHouse5WinterPalette') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'House5WinterPalette') $leaf
 }
 if ($Mode -in @('StreetSnowScans', 'VerifyStreetSnowScans')) {
     $env:PEREULKI_SNOW_SCANS_VERIFY = if ($Mode -eq 'VerifyStreetSnowScans') { '1' } else { '0' }
