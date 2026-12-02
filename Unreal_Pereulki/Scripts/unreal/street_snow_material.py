@@ -21,7 +21,7 @@ def node_value(graph, number):
     return graph.node("Constant", r=number)
 
 
-def build_surface(context, graph, kind, world):
+def build_surface(context, graph, kind, world, *, courtyard_freshness=False):
     prefix, tile = SETTINGS[SOURCE_NAMES[kind]]
     uv = graph.custom("Shared world projection, " + kind, 2, """
         float2 p=World.xy*.01;
@@ -45,6 +45,18 @@ def build_surface(context, graph, kind, world):
         float shade=lerp(.83,1.11,saturate(coarse));
         return Cover*Gain*shade + .011;
     """, World=world, Cover=(maps["Color"], "RGB"), Gain=node_value(graph, gain))
+    if kind == "lawn" and courtyard_freshness:
+        color = graph.custom("Fresh snow on the House 5 lawns", 3, """
+            float2 p=World.xy*.01;
+            float2 yard=abs(p-float2(13.5,18.75))-float2(20.,23.5);
+            float2 wing=abs(p-float2(41.,-6.))-float2(14.5,9.5);
+            float mask=max(1.-smoothstep(0.,8.,max(yard.x,yard.y)),
+                           1.-smoothstep(0.,6.,max(wing.x,wing.y)));
+            float brightness=dot(Previous,float3(.2126,.7152,.0722));
+            float untouched=smoothstep(.24,.62,brightness);
+            float3 fresh=float3(.768,.773,.775)*(.974+.025*sin(p.x*1.14+sin(p.y*.733))*cos(p.y*1.68));
+            return lerp(Previous,max(Previous,fresh),mask*(.23+.46*untouched));
+        """, World=world, Previous=color)
     roughness = graph.binary("Max", (maps["Roughness"], "R"), node_value(graph, floor))
     return color, roughness, (maps["NormalDX"], "RGB"), node_value(graph, specular)
 
@@ -59,7 +71,7 @@ def material(context, path, kind):
     folder, name = path.rsplit("/", 1)
     context.assets.make_directory(folder)
     asset = context.assets.load_asset(path) if context.assets.does_asset_exist(path) else None
-    revision = f"{REVISION}:{kind}"
+    revision = f"{'4' if kind in ('lawn', 'ribbon') else REVISION}:{kind}"
     if asset and context.assets.get_metadata_tag(asset, REVISION_KEY) == revision:
         return asset
     if not asset:
@@ -76,9 +88,10 @@ def material(context, path, kind):
                        world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
     flat = graph.node("Constant3Vector", constant=unreal.LinearColor(0, 0, 1, 1))
     base_normal = graph.transform(flat, "TANGENT", "WORLD")
-    if kind in ("ribbon", "bank"):
+    if kind == "ribbon":
         vertex = graph.node("VertexColor")
-        sides = [build_surface(context, graph, side, world) for side in ("lawn", "pavement")]
+        sides = [build_surface(context, graph, side, world, courtyard_freshness=True)
+                 for side in ("lawn", "pavement")]
         color, roughness, detail, specular = [combine(graph, *sides, vertex, i, dims)
                                              for i, dims in enumerate((3, 1, 3, 1))]
         color = graph.custom("Compacted snow and small deposits of road grit", 3, """
@@ -86,30 +99,8 @@ def material(context, path, kind):
             float varied=.78+.22*sin(dot(p,float2(11.2,6.3)))*cos(p.y*8.1);
             return lerp(Snow,float3(.28,.247,.215)*varied,Dirt);
         """, World=world, Snow=color, Dirt=(vertex, "B"))
-        if kind == "bank":
-            # The ground projection remains exact at the toe. Prints on the path
-            # give way to compacted, granular snow as the drift rises.
-            packed = graph.custom("Depth above the existing snow", 1,
-                                  "return smoothstep(.030,.31,Depth);", Depth=(vertex, "G"))
-            color = graph.custom("Weathered flakes in the body of the drift", 3, """
-                float3 p=World*.01;
-                float waves=sin(dot(p,float3(4.81,3.17,5.2))+sin(p.y*3.1+p.z*9.0))
-                   *cos(dot(p,float3(-5.51,6.72,7.3)));
-                float coarse=sin(dot(p,float3(13.7,-17.2,26.1)))*sin(dot(p,float3(19.61,7.19,-17.1)));
-                float grain=sin(dot(p,float3(381,201,115)))*sin(dot(p,float3(-183,391,175)));
-                float shade=.60 + .039*waves + .025*coarse + .010*grain;
-                float3 crust=lerp(shade.xxx*float3(1,.996,.988),float3(.30,.273,.248),Dirt*.95);
-                return lerp(Floor,crust,Packed);
-            """, Floor=color, Packed=packed, Dirt=(vertex, "B"), World=world)
-            detail = graph.custom("Microrelief in packed snow", 3, """
-                float3 p=World*.01;
-                float2 grain=float2(sin(dot(p,float3(168,76,132))),cos(dot(p,float3(-118,187,113))));
-                float2 crust=.05*grain + .09*float2(sin(dot(p,float3(28.1,-13.7,11))),
-                                                   cos(dot(p,float3(16.7,29.8,17))));
-                return normalize(lerp(Original,float3(crust,1),Packed));
-            """, Original=detail, Packed=packed, World=world)
     else:
-        color, roughness, detail, specular = build_surface(context, graph, kind, world)
+        color, roughness, detail, specular = build_surface(context, graph, kind, world, courtyard_freshness=True)
     normal = graph.custom("Shared world-space microrelief along the join", 3, """
         float3 n=normalize(Base);
         float3 axis=abs(n.x)<.95 ? float3(1,0,0) : float3(0,1,0);

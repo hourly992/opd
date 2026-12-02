@@ -1,8 +1,8 @@
 """Fit individual snowbanks to the surveyed plinths and winter ground of House 5."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
-from math import ceil, cos, exp, floor, sin
+from math import ceil, cos, dist, exp, floor, sin
 
 from transfer_format import MeshData, read_json, transform_point, unit_vector, vector_to_unreal
 
@@ -12,7 +12,7 @@ HOUSE_PLINTH = ("6642309459584829559", 0)
 WING_PLINTH = ("254612353025794787", 10)
 DOOR_SLOTS = {"1452855594064924050": 0, WING_PLINTH[0]: 13}
 GROUND_LIMITS = (-3, 57, -36, 21)
-PERIMETER_BURIAL = .016
+PERIMETER_BURIAL = .022
 WALL_BURIAL = .075
 
 
@@ -231,69 +231,133 @@ def floor_sample(survey, x, y, fallback=None):
     return height, side
 
 
-def surface_point(drift, survey, station, t, phase, location, span, height, face, anchor_z, anchor_side):
-    ease = smooth(.0, .12, t)
-    # Buried start follows the actual plinth; retain near-horizontal attachment to the wall.
+def clumps(x, y, seed):
+    """Smooth spatial variation for the fractured crust of a settled pile."""
+    i, j = floor(x), floor(y)
+    tx, ty = smooth(0., 1., x - i), smooth(0., 1., y - j)
+
+    def grain(a, b):
+        v = sin(a * 31.7 + b * 53.9 + seed) * 43758.5453
+        return v - floor(v)
+
+    a = grain(i, j) * (1. - tx) + grain(i + 1, j) * tx
+    b = grain(i, j + 1) * (1. - tx) + grain(i + 1, j + 1) * tx
+    return a * (1. - ty) + b * ty - .5
+
+
+def section_height(station, t, span, peak, crest, heel, toe, phase):
+    if t <= crest:
+        profile = heel + (1. - heel) * smooth(0., crest, t)
+    else:
+        downslope = (t - crest) / (1. - crest)
+        profile = (1. - smooth(0., 1., downslope ** (.83 + .28 * toe))) ** (1.42 + .17 * toe)
+    pack = clumps(station * 3.8, t * span * 4.1, phase)
+    grains = clumps(station * 7.3, t * span * 8.9, phase + 1.9)
+    ripple = (pack * .20 + grains * .075) * smooth(.04, .20, t) * (1. - smooth(.65, 1., t))
+    spread = .047 * smooth(.36, .61, t) * (1. - smooth(.64, 1., t))
+    spread *= .59 + .41 * sin(station * 2.45 + phase + t * 5.3)
+    return max(0., peak * (profile * (1. + ripple) + spread))
+
+
+def surface_point(drift, survey, station, t, phase, location, span, cover, face, anchor_z, anchor_side):
     position = face - WALL_BURIAL + t * span
     x, y = xy(drift, station, position)
     ground, surface = floor_sample(survey, x, y, fallback=(anchor_z, anchor_side))
-    average = 0.
-    mix = 0.
-    for dx, dy in ((-.13, 0.), (.13, 0.), (0., -.13), (0., .13)):
-        z, other_side = floor_sample(survey, x + dx, y + dy, fallback=(ground, surface))
-        average += z * .25
-        mix += other_side * .25
+    samples = [floor_sample(survey, x + dx, y + dy, fallback=(ground, surface))
+               for dx, dy in ((-.13, 0.), (.13, 0.), (0., -.13), (0., .13))]
+    average = sum(z for z, _ in samples) * .25
+    hardness = sum(side for _, side in samples) * .25
     contact = 1. - smooth(.70, 1., t)
-    ground += (average - ground) * .48 * contact
-    ground = anchor_z + (ground - anchor_z) * ease
-    # Rounded crest breaks gradually into a thin skirt. Two small waves vary the packing.
-    shoulder = 1. - smooth(drift.setback, 1., t) ** drift.toe
-    packed = .85 + .15 * smooth(0., drift.setback, t)
-    detail = .040 * sin(station * 5.13 + t * 7.1 + phase) * cos(t * 4.7 - station * 1.7 + phase)
-    cover = height * shoulder * packed * (1. + detail)
+    ground += (average - ground) * .43 * contact
+    ground = anchor_z + (ground - anchor_z) * smooth(.0, .14, t)
     z = ground + cover - PERIMETER_BURIAL
     if cover > .04 and not survey.preserves_approach(x, y):
         raise RuntimeError(f"{drift.name} would obstruct an authored entrance at {(x, y)}")
-    edge = smooth(.018, .135, cover)
-    rough_tone = .13 + .07 * sin(station * 2.40 + t * 6.20 + phase)
-    roadside = surface * (1. - smooth(.12, .72, t))
-    dirt = max(.0, rough_tone * edge * (roadside * .50 + (1. - smooth(.12, .82, t)) * .72))
-    side = surface + (mix - surface) * .58 * contact
-    channels = [side, min(1., cover / 1.3), dirt, edge]
+    edge = smooth(.012, .12, cover)
+    dirt = (.14 + .12 * clumps(station * 2.45, t * span * 3.1, phase)) * (1. - smooth(.06, .30, cover))
+    side = surface + (hardness - surface) * .68
+    channels = [side, min(1., cover / 1.45), dirt, edge]
     return [x - location[0], y - location[1], z - location[2]], channels, cover
+
+
+def close_volume(points, triangles, normals, colors, uv, rows, columns, axis):
+    """Cap the solid below its already buried wall and ground edges."""
+    edge_counts = Counter(tuple(sorted((a, b))) for face in triangles
+                          for a, b in zip(face, (*face[1:], face[0])))
+    rim = [(a, b) for face in triangles for a, b in zip(face, (*face[1:], face[0]))
+           if edge_counts[tuple(sorted((a, b)))] == 1]
+    bottom_z = min(point[2] for point in points) - .085
+    lower = {}
+    for i in sorted({i for edge in rim for i in edge}):
+        lower[i] = len(points)
+        x, y, _ = points[i]
+        points.append((x, y, bottom_z))
+        normals.append((0., 0., -1.))
+        colors.append(colors[i])
+        uv.append((uv[i][0] + .017, uv[i][1] + .09))
+    for a, b in rim:
+        triangles.extend(((b, a, lower[a]), (b, lower[a], lower[b])))
+    for row in range(rows - 1):
+        left, right = row * columns, (row + 1) * columns
+        a, b = lower[left], lower[left + columns - 1]
+        c, d = lower[right], lower[right + columns - 1]
+        if row == 0:
+            floor_tris = [(lower[left + i], c, lower[left + i + 1]) for i in range(columns - 1)]
+            floor_tris.append((b, c, d))
+        elif row == rows - 2:
+            floor_tris = [(a, lower[right + i], lower[right + i + 1]) for i in range(columns - 1)]
+            floor_tris.append((a, d, b))
+        else:
+            floor_tris = [(a, c, b), (b, c, d)]
+        if axis == 0:
+            floor_tris = [(a, c, b) for a, b, c in floor_tris]
+        triangles.extend(floor_tris)
 
 
 def build_drift(drift, survey, phase):
     length = drift.end - drift.start
-    rows = ceil(length / .086) + 1
-    columns = ceil(drift.width / .066) + 4
+    rows = ceil(length / .061) + 1
+    columns = ceil(drift.width / .049) + 4
     center = (drift.start + drift.end) * .5
     origin = (*xy(drift, center, drift.plane), 0.)
-    points, colors, triangles = [], [], []
+    points, colors, triangles, uv = [], [], [], []
     contact_stations = 0
     maximum_cover = 0.
+    maximum_heel = 0.
+    maximum_width = 0.
     for row in range(rows):
         u = row / (rows - 1)
         station = drift.start + u * length
-        edge = smooth(0., .19, u) * (1. - smooth(.79, 1., u))
+        edge = smooth(0., .15 + .038 * sin(phase), u) * (1. - smooth(.82 + .048 * cos(phase), 1., u))
         lobe = sum(weight * exp(-((u - position) / width) ** 2) for position, width, weight in drift.lobes)
-        silhouette = .47 + .53 * min(1.15, lobe)
-        depth = drift.width * (.26 + .74 * edge) * (.83 + .19 * lobe + .07 * sin(15.6 * u + phase))
-        height = drift.height * edge * silhouette
+        silhouette = .40 + .63 * min(1.12, lobe)
+        depth = drift.width * (.22 + .78 * edge) * (.90 + .13 * lobe + .083 * clumps(u * 7.4, .44, phase))
+        height = drift.height * edge * silhouette * (1.04 + .14 * clumps(u * 5.2, 1.6, phase))
+        crest = .12 + .52 * drift.setback + .069 * clumps(u * 5.2, 2.5, phase)
+        heel = .81 + .11 * sin(phase) + .08 * clumps(u * 4.4, 3.1, phase)
         anchor_x, anchor_y = xy(drift, station, drift.plane + .24)
         anchor_z, anchor_side = floor_sample(survey, anchor_x, anchor_y)
-        face = survey.outward_face(drift, station, anchor_z + height * .85 - PERIMETER_BURIAL)
-        if face is not None:
+        face = survey.outward_face(drift, station, anchor_z + height * heel - PERIMETER_BURIAL)
+        if face is None:
+            face = survey.outward_face(drift, station, anchor_z + .16)
+        if face is not None and height * heel > .035:
             contact_stations += 1
+            maximum_heel = max(maximum_heel, height * heel)
         face = face if face is not None else drift.plane - .12
+        maximum_width = max(maximum_width, depth)
+        arc = phase * .827
         for column in range(columns):
             fraction = column / (columns - 1)
+            cover = section_height(station, fraction, depth, height, crest, heel, drift.toe, phase)
             point, channels, cover = surface_point(drift, survey, station, fraction, phase, origin,
-                                                   depth, height, face, anchor_z, anchor_side)
+                                                   depth, cover, face, anchor_z, anchor_side)
+            if column:
+                arc += dist(points[-1], point)
+            uv.append((station - drift.start + phase * .457, arc))
             points.append(point)
             colors.append(channels)
             maximum_cover = max(maximum_cover, cover)
-    if contact_stations < rows * .50 or maximum_cover < .42:
+    if contact_stations < rows * .50 or maximum_cover < .42 or maximum_heel < .31:
         raise RuntimeError(f"{drift.name} has insufficient plinth contact or visible snow height")
     for row in range(rows - 1):
         for column in range(columns - 1):
@@ -314,12 +378,15 @@ def build_drift(drift, survey, phase):
                 sums[i][channel] += normal[channel]
     normals = [unit_vector((nx * color[3], ny * color[3], nz))
                for (nx, ny, nz), color in zip(sums, colors)]
+    close_volume(points, triangles, normals, colors, uv, rows, columns, drift.axis)
     details = {"plinth_renderer": drift.wall[0], "along_wall_m": [drift.start, drift.end],
-               "design_depth_m": drift.width, "max_snow_depth_m": round(maximum_cover, 3),
+               "design_depth_m": drift.width, "max_width_m": round(maximum_width, 3),
+               "max_snow_depth_m": round(maximum_cover, 3), "max_plinth_coverage_m": round(maximum_heel, 3),
                "ground_burial_m": PERIMETER_BURIAL, "plinth_burial_m": WALL_BURIAL,
                "ground_stations": rows, "plinth_contacts": contact_stations,
-               "surveyed_door_openings": survey.door_count, "entries_clear": True}
-    return drift.name, origin, {"points": points, "triangles": triangles, "normals": normals, "colors": colors}, details
+               "surveyed_door_openings": survey.door_count, "entries_clear": True, "closed_mesh": True}
+    return drift.name, origin, {"points": points, "triangles": triangles, "normals": normals,
+                                "colors": colors, "uv0": uv}, details
 
 
 def build(context):

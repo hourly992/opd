@@ -11,10 +11,10 @@ import unreal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from courtyard5 import STREET_SNOW_SCANS_TAG, emit, hash_manifest, setup, snapshot, vector
 from courtyard5_curb_snow import MATERIAL, STAMP
-from house5_snow_material import make as make_raised_snow
+from house5_snow_material import TEXTURES as DEPOSIT_TEXTURES, make as make_deposit, used_snow_textures
 from house5_snow_transitions import apron_transition
-from street_snow import asset_for_tile
-from street_snow_material import material as street_snow_material
+from street_snow import FIELDS, asset_for_tile
+from street_snow_material import REVISION_KEY, material as street_snow_material
 from transfer_format import read_json
 
 
@@ -83,6 +83,14 @@ def mount(context, current, label, position, mesh, snow, shadow):
 def verify(context, result):
     if protected(context) != result["baseline"]:
         raise RuntimeError("Original Street actors, their materials, or lighting actors changed")
+    for path in result["deposit_materials"]:
+        asset = context.assets.load_asset(path)
+        if not asset or used_snow_textures(asset) != sorted(DEPOSIT_TEXTURES.values()):
+            raise RuntimeError(f"Unexpected texture source on deposited snow: {path}")
+    for path, revision in result["ground_materials"].items():
+        asset = context.assets.load_asset(path)
+        if not asset or context.assets.get_metadata_tag(asset, REVISION_KEY) != revision:
+            raise RuntimeError(f"Unexpected saved ground material revision: {path}")
     actors = generated(context)
     if actors.keys() != result["assets"].keys():
         raise RuntimeError("Saved Street has a different set of new snow actors")
@@ -101,12 +109,11 @@ def verify(context, result):
 def apply(context):
     baseline = protected(context)
     layers, ledges = fit_all(context)
-    snow = context.assets.load_asset(MATERIAL)
-    if not isinstance(snow, unreal.Material):
-        raise RuntimeError("The winter Street snow material is required")
+    snow = street_snow_material(context, MATERIAL, "ribbon")
+    lawn = street_snow_material(context, FIELDS["lawn"], "lawn")
     context.assets.make_directory(FOLDER)
-    raised = make_raised_snow(context, FOLDER)
-    packed = street_snow_material(context, f"{FOLDER}/M_House5_PackedSnow", "bank")
+    raised = make_deposit(context, FOLDER, "raised")
+    packed = make_deposit(context, FOLDER, "bank")
     current = generated(context)
     placements = {}
     for name, origin, data, details in layers:
@@ -128,6 +135,9 @@ def apply(context):
         if not context.actors.destroy_actor(current[label]):
             raise RuntimeError(f"Cannot remove obsolete generated snow actor {label}")
     report = {"baseline": baseline, "assets": placements, "ledges": ledges,
+              "deposit_materials": [asset.get_path_name() for asset in (packed, raised)],
+              "ground_materials": {asset.get_path_name(): context.assets.get_metadata_tag(asset, REVISION_KEY)
+                                   for asset in (lawn, snow)},
               "counts": dict(Counter(item["kind"] for item in placements.values()))}
     verify(context, report)
     if not context.levels.save_current_level():
