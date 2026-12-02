@@ -10,6 +10,7 @@
 class APereulkiController;
 class UPereulkiWidget;
 class SStreetSignature;
+struct FEmploymentSignatureDraft;
 enum class EPereulkiPage : uint8;
 class UBorder;
 class UCanvasPanel;
@@ -17,7 +18,9 @@ class UGameViewportClient;
 class UImage;
 class UMaterialInterface;
 class UProgressBar;
+class USlider;
 class UTextBlock;
+class UTexture2D;
 class UVerticalBox;
 
 UCLASS()
@@ -27,7 +30,10 @@ class PEREULKI_API UPereulkiSignaturePad : public UWidget
 
 public:
     bool HasSignature() const;
+    bool HasInk() const;
+    bool IsWriting() const;
     void Clear();
+    void DrawVerificationStroke();
     virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 protected:
@@ -35,6 +41,7 @@ protected:
 
 private:
     TSharedPtr<SStreetSignature> Signature;
+    TSharedPtr<FEmploymentSignatureDraft> Draft;
 };
 
 UCLASS()
@@ -69,6 +76,8 @@ public:
     void RunCommand(FName Action);
     void PlayHover();
     bool IsMenuAnimating() const { return TransitionStarted > 0; }
+    void SetEmploymentPreview(const TOptional<FVector2D>& Pointer, bool bDrawSample);
+    float GetPenLift() const { return PenLift; }
 
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -113,6 +122,9 @@ private:
     TObjectPtr<UImage> StreetDimmer;
 
     UPROPERTY()
+    TObjectPtr<UImage> SaveDimmer;
+
+    UPROPERTY()
     TObjectPtr<UImage> TabGlass;
 
     UPROPERTY()
@@ -134,6 +146,36 @@ private:
     TObjectPtr<UMaterialInterface> MenuGlassMaterial;
 
     UPROPERTY()
+    TObjectPtr<UCanvasPanel> EmploymentPage;
+
+    UPROPERTY()
+    TObjectPtr<UCanvasPanel> EmploymentCanvas;
+
+    UPROPERTY()
+    TObjectPtr<UImage> EmploymentDesk;
+
+    UPROPERTY()
+    TObjectPtr<UImage> EmploymentPen;
+
+    UPROPERTY()
+    TObjectPtr<UImage> EmploymentPenShadow;
+
+    UPROPERTY()
+    TObjectPtr<UPereulkiCommandButton> EmploymentSign;
+
+    UPROPERTY()
+    TObjectPtr<UPereulkiCommandButton> EmploymentClear;
+
+    UPROPERTY()
+    TObjectPtr<UTextBlock> EmploymentSlotStatus;
+
+    UPROPERTY()
+    TObjectPtr<UTextBlock> EmploymentNotice;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UPereulkiCommandButton>> EmploymentSlots;
+
+    UPROPERTY()
     TObjectPtr<UComboBoxString> ResolutionCombo;
 
     UPROPERTY()
@@ -152,6 +194,14 @@ private:
     };
 
     TArray<FMainRow> MainButtons;
+    struct FFrontSlider
+    {
+        UTextBlock* Value;
+        UImage* Fill;
+        float Minimum;
+        float Maximum;
+    };
+    TArray<FFrontSlider> FrontSliders;
     TWeakObjectPtr<UGameViewportClient> MenuViewport;
     FVector2D MenuExtent = FVector2D(2560, 1440);
     int32 PreviousPage = INDEX_NONE;
@@ -160,6 +210,10 @@ private:
     bool bUpdateMenuLayout = true;
     float ProgressValue = 0;
     bool bRefreshRequested = true;
+    float PenLift = 0.0f;
+    float PenContact = 0.0f;
+    FVector2D LastPadTip = FVector2D::ZeroVector;
+    TOptional<FVector2D> PreviewPointer;
 
     APereulkiController* StreetController() const;
     UTextBlock* MakeText(const FString& Value, int32 Size, FLinearColor Colour, bool bBold = false);
@@ -176,8 +230,16 @@ private:
     void UpdateFrontLayout(FVector2D Extent);
     void DiscardOutgoingPage();
     void RestoreStreetRendering();
-    UTextBlock* MakeMenuText(const TCHAR* Value, float PixelSize, FLinearColor Colour, bool bHandwritten);
+    UTextBlock* MakeMenuText(const TCHAR* Value, float PixelSize, FLinearColor Colour, bool bHandwritten,
+        bool bBold = false);
+    UPereulkiCommandButton* MakeMenuButton(const FString& Label, FName Action, float PixelSize,
+        FLinearColor TextColor, FLinearColor FillColor, float Radius);
     void BuildEmployment();
+    void UpdateEmploymentLayout(FVector2D Extent);
+    void UpdateEmploymentPen(float DeltaSeconds);
+    void UpdateEmploymentSlots();
+    void BuildFrontSettings(UCanvasPanel& Contents);
+    void UpdateFrontSlider(int32 Index, float Value);
     void BuildSettings(UVerticalBox& Box);
 
     UFUNCTION()

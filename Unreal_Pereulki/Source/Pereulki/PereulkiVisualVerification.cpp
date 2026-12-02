@@ -1,6 +1,7 @@
 #include "PereulkiController.h"
 #include "PereulkiCharacter.h"
 #include "PereulkiEnvironment.h"
+#include "PereulkiSessionSave.h"
 #include "PereulkiWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -13,6 +14,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -104,11 +106,34 @@ void APereulkiController::BeginVisualVerification()
         const FString FontDirectory = FPaths::ProjectContentDir() / TEXT("Pereulki/Data/Menu");
         if (!Interface || !FPaths::FileExists(FontDirectory / TEXT("Caveat-Bold.ttf")) ||
             !FPaths::FileExists(FontDirectory / TEXT("PTSans.ttf")) ||
+            !FPaths::FileExists(FontDirectory / TEXT("EmploymentDesk.png")) ||
             !LoadObject<UTexture2D>(nullptr, TEXT("/Game/Pereulki/Gameplay/T_WinterMenu.T_WinterMenu")))
         {
             UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA missing a font or the winter background"));
             FinishVisualVerification(false);
             return;
+        }
+        const bool bSeedSlots = FParse::Param(FCommandLine::Get(), TEXT("PereulkiMenuQASeed"));
+        if (bSeedSlots)
+        {
+            FString IsolatedUserDirectory;
+            if (!FParse::Value(FCommandLine::Get(), TEXT("UserDir="), IsolatedUserDirectory) ||
+                IsolatedUserDirectory.IsEmpty())
+            {
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA seeding requires an isolated -UserDir"));
+                FinishVisualVerification(false);
+                return;
+            }
+            for (const int32 Slot : {1, 2})
+            {
+                if (!UGameplayStatics::DoesSaveGameExist(SlotName(Slot), 0) &&
+                    !UGameplayStatics::SaveGameToSlot(MakeSaveRecord(), SlotName(Slot), 0))
+                {
+                    UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA could not seed the save card"));
+                    FinishVisualVerification(false);
+                    return;
+                }
+            }
         }
         VisualShots = {
             { TEXT("01_main_menu"), Start, StartView, 13.0f, true },
@@ -119,8 +144,30 @@ void APereulkiController::BeginVisualVerification()
             { TEXT("06_settings"), Start, StartView, 13.0f, true, false, NAME_None, Page::Settings },
             { TEXT("07_return_from_settings"), Start, StartView, 13.0f, true, false, TEXT("Back"), Page::Main },
             { TEXT("08_new_game"), Start, StartView, 13.0f, true, false, TEXT("New"), Page::Employment },
-            { TEXT("09_return_from_new_game"), Start, StartView, 13.0f, true, false, TEXT("Back"), Page::Main }
+            { TEXT("09_pen_lift"), Start, StartView, 13.0f, true, false, NAME_None, Page::Employment,
+                0.0f, {.87, .69}, false, .17f },
+            { TEXT("10_signed_application"), Start, StartView, 13.0f, true, false, NAME_None, Page::Employment,
+                0.0f, {.87, .69}, true },
         };
+        if (bSeedSlots)
+        {
+            VisualShots.Append({
+                { TEXT("11_overwrite_confirm"), Start, StartView, 13.0f, true, false, TEXT("Slot2"), Page::OverwriteConfirm },
+                { TEXT("12_cancel_overwrite"), Start, StartView, 13.0f, true, false, TEXT("Back"), Page::Employment },
+                { TEXT("13_confirm_again"), Start, StartView, 13.0f, true, false, TEXT("Slot2"), Page::OverwriteConfirm },
+                { TEXT("14_selected_existing_slot"), Start, StartView, 13.0f, true, false, TEXT("Overwrite"), Page::Employment },
+            });
+        }
+        VisualShots.Add({ TEXT("15_cleared_application"), Start, StartView, 13.0f, true, false,
+            TEXT("ClearSignature"), Page::Employment });
+        if (bSeedSlots)
+        {
+            VisualShots.Add({ TEXT("16_started_shift"), Start, StartView, 13.0f, false, true, TEXT("Sign"), Page::Gameplay });
+        }
+        else
+        {
+            VisualShots.Add({ TEXT("16_return_from_new_game"), Start, StartView, 13.0f, true, false, TEXT("Back"), Page::Main });
+        }
         NextVisualShot();
         return;
     }
@@ -283,6 +330,10 @@ void APereulkiController::NextVisualShot()
     }
     else if (!Shot.MenuCommand.IsNone())
     {
+        if (Shot.MenuCommand == TEXT("Sign"))
+        {
+            Interface->SetEmploymentPreview(TOptional<FVector2D>(), true);
+        }
         Interface->RunCommand(Shot.MenuCommand);
     }
     if (bVerifyMenu && Page != Shot.ExpectedMenuPage)
@@ -290,6 +341,33 @@ void APereulkiController::NextVisualShot()
         UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA command did not open expected page for %s"), *Shot.Name);
         FinishVisualVerification(false);
         return;
+    }
+    if (bVerifyMenu && Page == EPereulkiPage::Employment)
+    {
+        Interface->SetEmploymentPreview(TOptional<FVector2D>(Shot.EmploymentPointer), Shot.bDrawSignature);
+        const bool bCheckSignature = Shot.bDrawSignature || Shot.Name == TEXT("12_cancel_overwrite") ||
+            Shot.Name == TEXT("14_selected_existing_slot") || Shot.MenuCommand == TEXT("ClearSignature");
+        if ((bCheckSignature && Interface->HasSignature() == (Shot.MenuCommand == TEXT("ClearSignature"))) ||
+            (Shot.Name == TEXT("14_selected_existing_slot") && (EmploymentSlot != 1 || !ReadSlot(1))))
+        {
+            UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA invalid signature or save slot state for %s"), *Shot.Name);
+            FinishVisualVerification(false);
+            return;
+        }
+        if (bCheckSignature)
+        {
+            UE_LOG(LogTemp, Display, TEXT("PEREULKI_MENU_QA signature and slot state verified for %s"), *Shot.Name);
+        }
+    }
+    if (bVerifyMenu && Shot.MenuCommand == TEXT("Sign"))
+    {
+        if (ActiveSlot != 1 || !ReadSlot(1))
+        {
+            UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA signing did not start the selected slot"));
+            FinishVisualVerification(false);
+            return;
+        }
+        UE_LOG(LogTemp, Display, TEXT("PEREULKI_MENU_QA signed shift started on the selected slot"));
     }
     if (Interface)
     {
@@ -342,18 +420,20 @@ void APereulkiController::TickVisualVerification()
         return;
     }
     const FVisualShot& Shot = VisualShots[VisualIndex];
-    if (Shot.CaptureDuringTransition > 0.0f)
+    const bool bPenMotion = Shot.CaptureDuringPenMotion > 0.0f;
+    if (bPenMotion || Shot.CaptureDuringTransition > 0.0f)
     {
-        if (Elapsed >= Shot.CaptureDuringTransition)
+        if (Elapsed >= (bPenMotion ? Shot.CaptureDuringPenMotion : Shot.CaptureDuringTransition))
         {
-            if (!Interface->IsMenuAnimating())
+            const float PenProgress = Interface->GetPenLift();
+            if (bPenMotion ? (PenProgress <= .04f || PenProgress >= .96f) : !Interface->IsMenuAnimating())
             {
-                UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA transition was not active at %.3f s for %s"),
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA motion was not active at %.3f s for %s"),
                     Elapsed, *Shot.Name);
                 FinishVisualVerification(false);
                 return;
             }
-            UE_LOG(LogTemp, Display, TEXT("PEREULKI_MENU_QA transition active at %.3f s for %s"), Elapsed, *Shot.Name);
+            UE_LOG(LogTemp, Display, TEXT("PEREULKI_MENU_QA motion active at %.3f s for %s"), Elapsed, *Shot.Name);
             PendingScreenshot = VisualDirectory / (Shot.Name + TEXT(".png"));
             IFileManager::Get().Delete(*PendingScreenshot, false, true);
             FScreenshotRequest::RequestScreenshot(PendingScreenshot, true, false);

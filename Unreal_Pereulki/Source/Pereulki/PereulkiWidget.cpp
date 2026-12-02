@@ -13,12 +13,9 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "GameFramework/GameUserSettings.h"
-#include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
-#include "Widgets/SLeafWidget.h"
 
 namespace
 {
@@ -49,137 +46,6 @@ namespace
     void SetRow(UVerticalBox& Box, UWidget* Widget, const FMargin Margin = FMargin(0, 4))
     {
         Box.AddChildToVerticalBox(Widget)->SetPadding(Margin);
-    }
-}
-
-class SStreetSignature : public SLeafWidget
-{
-public:
-    SLATE_BEGIN_ARGS(SStreetSignature) {}
-    SLATE_END_ARGS()
-
-    void Construct(const FArguments&) {}
-
-    bool HasSignature() const { return bValid; }
-
-    void Clear()
-    {
-        Strokes.Reset();
-        bValid = bWriting = false;
-        Invalidate(EInvalidateWidgetReason::Paint);
-    }
-
-    virtual FVector2D ComputeDesiredSize(float) const override
-    {
-        return FVector2D(510, 76);
-    }
-
-    virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override
-    {
-        if (Event.GetEffectingButton() != EKeys::LeftMouseButton)
-        {
-            return FReply::Unhandled();
-        }
-        Strokes.AddDefaulted();
-        const FVector2f Point = GetPoint(Geometry, Event);
-        Strokes.Last().Add(Point);
-        StrokeLength = 0;
-        bWriting = true;
-        Invalidate(EInvalidateWidgetReason::Paint);
-        return FReply::Handled().CaptureMouse(SharedThis(this));
-    }
-
-    virtual FReply OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override
-    {
-        if (!bWriting || !HasMouseCapture() || Strokes.IsEmpty())
-        {
-            return FReply::Unhandled();
-        }
-        const FVector2f Point = GetPoint(Geometry, Event);
-        TArray<FVector2f>& Stroke = Strokes.Last();
-        const float Segment = FVector2f::Distance(Stroke.Last(), Point);
-        if (Segment >= 0.8f)
-        {
-            StrokeLength += Segment;
-            bValid |= StrokeLength >= 38.0f && FVector2f::Distance(Stroke[0], Point) >= 23.0f;
-            Stroke.Add(Point);
-            Invalidate(EInvalidateWidgetReason::Paint);
-        }
-        return FReply::Handled();
-    }
-
-    virtual FReply OnMouseButtonUp(const FGeometry&, const FPointerEvent& Event) override
-    {
-        if (Event.GetEffectingButton() != EKeys::LeftMouseButton || !bWriting)
-        {
-            return FReply::Unhandled();
-        }
-        bWriting = false;
-        return FReply::Handled().ReleaseMouseCapture();
-    }
-
-    virtual void OnMouseCaptureLost(const FCaptureLostEvent&) override
-    {
-        bWriting = false;
-    }
-
-    virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
-        FSlateWindowElementList& Draw, int32 Layer, const FWidgetStyle&, bool) const override
-    {
-        const FVector2f Extent(Geometry.GetLocalSize());
-        const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-        FSlateDrawElement::MakeBox(Draw, Layer, Geometry.ToPaintGeometry(), Brush,
-            ESlateDrawEffect::None, FLinearColor(0.80f, 0.76f, 0.67f, 1.0f));
-        FSlateDrawElement::MakeLines(Draw, Layer + 1, Geometry.ToPaintGeometry(),
-            TArray<FVector2f>{ FVector2f(12, Extent.Y - 12), FVector2f(Extent.X - 12, Extent.Y - 12) },
-            ESlateDrawEffect::None, FLinearColor(0.34f, 0.33f, 0.30f, 0.8f), true, 1.0f);
-        for (const TArray<FVector2f>& Stroke : Strokes)
-        {
-            if (Stroke.Num() > 1)
-            {
-                FSlateDrawElement::MakeLines(Draw, Layer + 2, Geometry.ToPaintGeometry(), Stroke,
-                    ESlateDrawEffect::None, FLinearColor(0.025f, 0.075f, 0.23f), true, 2.4f);
-            }
-        }
-        return Layer + 2;
-    }
-
-private:
-    static FVector2f GetPoint(const FGeometry& Geometry, const FPointerEvent& Event)
-    {
-        const FVector2f Extent(Geometry.GetLocalSize());
-        const FVector2f Local(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
-        return FVector2f(FMath::Clamp(Local.X, 0.0f, Extent.X), FMath::Clamp(Local.Y, 0.0f, Extent.Y));
-    }
-
-    TArray<TArray<FVector2f>> Strokes;
-    float StrokeLength = 0;
-    bool bWriting = false;
-    bool bValid = false;
-};
-
-TSharedRef<SWidget> UPereulkiSignaturePad::RebuildWidget()
-{
-    Signature = SNew(SStreetSignature);
-    return Signature.ToSharedRef();
-}
-
-void UPereulkiSignaturePad::ReleaseSlateResources(const bool bReleaseChildren)
-{
-    Super::ReleaseSlateResources(bReleaseChildren);
-    Signature.Reset();
-}
-
-bool UPereulkiSignaturePad::HasSignature() const
-{
-    return Signature.IsValid() && Signature->HasSignature();
-}
-
-void UPereulkiSignaturePad::Clear()
-{
-    if (Signature.IsValid())
-    {
-        Signature->Clear();
     }
 }
 
@@ -391,6 +257,7 @@ void UPereulkiWidget::NativeTick(const FGeometry& Geometry, const float DeltaSec
         BuildMenu();
     }
     UpdateMenu(Geometry, DeltaSeconds);
+    UpdateEmploymentPen(DeltaSeconds);
     if (Hud && Hud->IsVisible())
     {
         UpdateHud(DeltaSeconds);
@@ -402,54 +269,6 @@ void UPereulkiWidget::NativeTick(const FGeometry& Geometry, const float DeltaSec
             Notice->SetText(Controller->GetNotice());
         }
     }
-}
-
-void UPereulkiWidget::BuildEmployment()
-{
-    APereulkiController* Controller = StreetController();
-    if (!Controller)
-    {
-        return;
-    }
-    UVerticalBox* Document = MakeCard(*CurrentPage, FVector2D(0.5, 0.5), FVector2D(1, 0.5),
-        FVector2D(63, 0), 530, FLinearColor(0.88f, 0.81f, 0.69f, 0.98f));
-    AddText(*Document, TEXT("УЧАСТОК БЛАГОУСТРОЙСТВА"), 13, Ink, true);
-    AddText(*Document, TEXT("Ханты-Мансийск, ул. Дунина-Горкавича"), 14, Ink);
-    AddText(*Document, TEXT("Заявление"), 37, Ink, true);
-    AddText(*Document, TEXT("о приёме на подработку"), 21, Ink);
-    AddText(*Document, TEXT("Прошу принять меня на подработку по уборке района на улице Дунина-Горкавича."), 17, Ink);
-    AddText(*Document, TEXT("• Убирать дворы и прилегающую территорию.\n• Получать оплату за выполненные смены.\n• Бережно обращаться с выданным инвентарём."), 15, Ink);
-    AddText(*Document, FString::Printf(TEXT("Дата    %s"), *FDateTime::Now().ToString(TEXT("%d.%m.%Y"))), 15, Ink);
-    AddText(*Document, TEXT("Подпись · удерживайте левую кнопку мыши"), 14, Ink, true);
-    if (!Signature)
-    {
-        Signature = WidgetTree->ConstructWidget<UPereulkiSignaturePad>();
-    }
-    Signature->RemoveFromParent();
-    SetRow(*Document, Signature);
-    AddButton(*Document, TEXT("Очистить подпись"), TEXT("ClearSignature"));
-
-    UVerticalBox* Slots = MakeCard(*CurrentPage, FVector2D(0.5, 0.5), FVector2D(0, 0.5),
-        FVector2D(82, 0), 272, Glass, true);
-    AddText(*Slots, TEXT("Слот сохранения"), 23, Paper, true);
-    for (int32 SaveSlot = 0; SaveSlot < APereulkiController::SlotCount; ++SaveSlot)
-    {
-        AddButton(*Slots, Controller->GetSlotLabel(SaveSlot), FName(*FString::Printf(TEXT("Slot%d"), SaveSlot + 1)),
-            Controller->GetEmploymentSlot() == SaveSlot);
-    }
-    if (Controller->GetOverwriteSlot() != INDEX_NONE)
-    {
-        AddText(*Slots, FString::Printf(TEXT("Заменить сохранение в слоте %d?"), Controller->GetOverwriteSlot() + 1), 15, Orange);
-        AddButton(*Slots, TEXT("Заменить"), TEXT("Overwrite"), true);
-        AddButton(*Slots, TEXT("Отмена"), TEXT("Back"));
-    }
-    else
-    {
-        AddButton(*Slots, TEXT("Подписать и начать смену"), TEXT("Sign"), true);
-        AddButton(*Slots, TEXT("Назад"), TEXT("Back"));
-    }
-    Notice = MakeText(TEXT(""), 14, Orange, true);
-    SetRow(*Slots, Notice, FMargin(0, 6, 0, 0));
 }
 
 void UPereulkiWidget::BuildSettings(UVerticalBox& Box)
@@ -521,6 +340,7 @@ void UPereulkiWidget::MusicChanged(const float Value)
     if (APereulkiController* Controller = StreetController())
     {
         Controller->SetMusicVolume(Value);
+        UpdateFrontSlider(0, Controller->GetMusicVolume());
     }
 }
 
@@ -529,6 +349,7 @@ void UPereulkiWidget::EffectsChanged(const float Value)
     if (APereulkiController* Controller = StreetController())
     {
         Controller->SetEffectsVolume(Value);
+        UpdateFrontSlider(1, Controller->GetEffectsVolume());
     }
 }
 
@@ -537,6 +358,7 @@ void UPereulkiWidget::SensitivityChanged(const float Value)
     if (APereulkiController* Controller = StreetController())
     {
         Controller->SetMouseSensitivity(Value);
+        UpdateFrontSlider(2, Controller->GetMouseSensitivity());
     }
 }
 

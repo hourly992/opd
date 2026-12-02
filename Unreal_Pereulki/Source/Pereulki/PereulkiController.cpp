@@ -36,11 +36,6 @@ namespace
     constexpr int32 ShiftPay = 120;
     constexpr int32 OutlineStencil = 252;
 
-    FString SlotName(const int32 Slot)
-    {
-        return FString::Printf(TEXT("PereulkiStreet_%d"), Slot + 1);
-    }
-
     template <typename ObjectType>
     ObjectType* LoadGameplayAsset(const TCHAR* Name)
     {
@@ -558,6 +553,11 @@ FText APereulkiController::GetPickupPrompt() const
     return FText::GetEmpty();
 }
 
+FString APereulkiController::SlotName(const int32 Slot)
+{
+    return FString::Printf(TEXT("PereulkiStreet_%d"), Slot + 1);
+}
+
 int32 APereulkiController::FindEmptySlot() const
 {
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
@@ -603,20 +603,18 @@ UPereulkiSessionSave* APereulkiController::ReadSlot(const int32 Slot) const
         nullptr : Record;
 }
 
-FString APereulkiController::GetSlotLabel(const int32 Slot) const
+FPereulkiSaveCard APereulkiController::GetSaveCard(const int32 Slot) const
 {
     if (Slot < 0 || Slot >= SlotCount)
     {
-        return FString();
+        return {};
     }
     if (const UPereulkiSessionSave* Record = ReadSlot(Slot))
     {
-        return FString::Printf(TEXT("Слот %d    •    %s    •    %d/%d"), Slot + 1,
-            *Record->SavedAt.ToString(TEXT("%d.%m.%Y  %H:%M")), Record->CollectedIds.Num(), Litter.Num());
+        return {Record->SavedAt.ToString(TEXT("%d.%m.%Y  %H:%M")), true, true};
     }
     const bool bExists = UGameplayStatics::DoesSaveGameExist(SlotName(Slot), 0);
-    return FString::Printf(TEXT("Слот %d    •    %s"), Slot + 1,
-        bExists ? TEXT("ошибка чтения") : TEXT("свободен"));
+    return {bExists ? TEXT("Ошибка чтения") : TEXT("Нет сохранения"), bExists, false};
 }
 
 bool APereulkiController::CanSave() const
@@ -808,13 +806,14 @@ void APereulkiController::SelectSlot(const int32 Slot)
         if (UGameplayStatics::DoesSaveGameExist(SlotName(Slot), 0) && Slot != EmploymentSlot)
         {
             OverwriteSlot = Slot;
+            SetPage(EPereulkiPage::OverwriteConfirm);
         }
         else
         {
             EmploymentSlot = Slot;
             OverwriteSlot = INDEX_NONE;
+            Interface->RefreshPage();
         }
-        Interface->RefreshPage();
     }
 }
 
@@ -866,13 +865,14 @@ void APereulkiController::ExecuteCommand(const FName Action)
     {
         SelectSlot(Action == TEXT("Slot1") ? 0 : Action == TEXT("Slot2") ? 1 : 2);
     }
-    else if (Action == TEXT("Overwrite") && OverwriteSlot != INDEX_NONE)
+    else if (Action == TEXT("Overwrite") && Page == EPereulkiPage::OverwriteConfirm && OverwriteSlot != INDEX_NONE)
     {
         EmploymentSlot = OverwriteSlot;
         OverwriteSlot = INDEX_NONE;
-        Interface->RefreshPage();
+        SetPage(EPereulkiPage::Employment);
     }
-    else if (Action == TEXT("Sign") && EmploymentSlot != INDEX_NONE && OverwriteSlot == INDEX_NONE &&
+    else if (Action == TEXT("Sign") && Page == EPereulkiPage::Employment &&
+        EmploymentSlot != INDEX_NONE && OverwriteSlot == INDEX_NONE &&
         Interface && Interface->HasSignature())
     {
         StartSession(EmploymentSlot, nullptr);
@@ -897,10 +897,10 @@ void APereulkiController::ExecuteCommand(const FName Action)
         {
             SetPage(EPereulkiPage::Gameplay);
         }
-        else if (Page == EPereulkiPage::Employment && OverwriteSlot != INDEX_NONE)
+        else if (Page == EPereulkiPage::OverwriteConfirm)
         {
             OverwriteSlot = INDEX_NONE;
-            Interface->RefreshPage();
+            SetPage(EPereulkiPage::Employment);
         }
         else if (Page != EPereulkiPage::Main)
         {

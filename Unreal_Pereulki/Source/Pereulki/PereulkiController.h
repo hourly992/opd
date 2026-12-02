@@ -15,7 +15,14 @@ class UStaticMesh;
 
 enum class EPereulkiPage : uint8
 {
-    Gameplay, Main, ContinueSlots, Employment, Pause, Settings, Summary
+    Gameplay, Main, ContinueSlots, Employment, Pause, Settings, Summary, OverwriteConfirm
+};
+
+struct FPereulkiSaveCard
+{
+    FString Subtitle;
+    bool bOccupied = false;
+    bool bReadable = false;
 };
 
 UCLASS()
@@ -34,7 +41,7 @@ public:
 
     EPereulkiPage GetPage() const { return Page; }
     void ExecuteCommand(FName Action);
-    FString GetSlotLabel(int32 Slot) const;
+    FPereulkiSaveCard GetSaveCard(int32 Slot) const;
     int32 GetEmploymentSlot() const { return EmploymentSlot; }
     int32 GetOverwriteSlot() const { return OverwriteSlot; }
     int32 GetCollectedCount() const { return CollectedIds.Num(); }
@@ -144,6 +151,9 @@ private:
         FName MenuCommand;
         EPereulkiPage ExpectedMenuPage = EPereulkiPage::Main;
         float CaptureDuringTransition = 0.0f;
+        FVector2D EmploymentPointer = FVector2D(-1);
+        bool bDrawSignature = false;
+        float CaptureDuringPenMotion = 0.0f;
     };
 
     TArray<FVisualShot> VisualShots;
@@ -175,6 +185,7 @@ private:
     void OpenEmployment();
     void SelectSlot(int32 Slot);
     void StartSession(int32 Slot, const UPereulkiSessionSave* Save);
+    static FString SlotName(int32 Slot);
     int32 FindEmptySlot() const;
     bool CanSave() const;
     UPereulkiSessionSave* MakeSaveRecord();

@@ -94,7 +94,9 @@ python .\Scripts\unreal\street_snow_profile.py .\Transfer .\Transfer\StreetSnow
 
 ### Зимнее главное меню
 
-Главный экран собран в UMG по исходному меню Unity. Фон `Art/MenuWinter.png` снят с оригинальной камеры на зимней карте Street. В `Art/MenuFonts` находятся Caveat Bold и PT Sans с лицензиями OFL.
+Главный экран собран в UMG по исходному меню Unity. Фон `Art/MenuWinter.png` снят с оригинальной камеры на зимней карте Street. В `Art/MenuFonts` находятся Caveat Bold и PT Sans с лицензиями OFL. Список сохранений открывается по центру, а настройки звука и мыши и подтверждение замены появляются слева.
+
+«Новая игра» открывает заявление на исходной текстуре стола. При наведении на поле подписи ручка поднимается со стола. Чернила появляются при удерживании ЛКМ. Выбранный слот подтверждается кнопкой на столе. Ресурсы экрана находятся в `Content/Pereulki/Data/Menu/Employment*.png`. Команда `python .\Scripts\export\prepare_employment_desk.py <EmploymentDesk.png> .\Content\Pereulki\Data\Menu` переносит текстуру стола и заново готовит бумагу, тень и ручку.
 
 Подготовьте или обновите игровые ассеты меню перед упаковкой.
 
@@ -102,7 +104,7 @@ python .\Scripts\unreal\street_snow_profile.py .\Transfer .\Transfer\StreetSnow
 .\Run-Editor.ps1 -Mode WinterMenu
 ```
 
-Чтобы подставить новый кадр с той же камеры, передайте `-MenuPhoto <путь-к-PNG>`. Проверка `Pereulki.exe -PereulkiVisualQA -PereulkiMenuQA` сохраняет главный экран, вкладки и промежуточные кадры переходов в `Saved/VisualQA`. Для выпуска с проверкой перед заменой основной сборки `Scripts/Package-Windows.ps1 -Candidate` сохраняет пакет в `Build/Candidate/Windows`.
+Чтобы подставить новый кадр с той же камеры, передайте `-MenuPhoto <путь-к-PNG>`. Проверка `Pereulki.exe -PereulkiVisualQA -PereulkiMenuQA` сохраняет главный экран, вкладки, заявление и промежуточные кадры переходов в `Saved/VisualQA`. Для проверки замены слотов можно добавить `-PereulkiMenuQASeed` с отдельной тестовой папкой `-UserDir`. Для выпуска с проверкой перед заменой основной сборки `Scripts/Package-Windows.ps1 -Candidate` сохраняет пакет в `Build/Candidate/Windows`.
 
 ### Street без травы
 
