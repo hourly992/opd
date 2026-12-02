@@ -103,3 +103,14 @@ python .\Scripts\unreal\street_snow_profile.py .\Transfer .\Transfer\StreetSnow
 ```
 
 Чтобы подставить новый кадр с той же камеры, передайте `-MenuPhoto <путь-к-PNG>`. Проверка `Pereulki.exe -PereulkiVisualQA -PereulkiMenuQA` сохраняет главный экран, вкладки и промежуточные кадры переходов в `Saved/VisualQA`. Для выпуска с проверкой перед заменой основной сборки `Scripts/Package-Windows.ps1 -Candidate` сохраняет пакет в `Build/Candidate/Windows`.
+
+### Street без травы
+
+В зимней карте группы травы, сухих стеблей и низкого лугового покрова скрыты в редакторе и исключены из Windows-сборки. У семи смешанных мешей отключены только травяные секции. Их гравий и опавшие листья сохраняются.
+
+```powershell
+.\Run-Editor.ps1 -Mode StreetNoGrass
+.\Run-Editor.ps1 -Mode VerifyStreetNoGrass
+```
+
+После повторной съёмки зимнего двора импортируйте новый фон через `Run-Editor.ps1 -Mode WinterMenu`.

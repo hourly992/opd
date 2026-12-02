@@ -4,7 +4,8 @@ param(
                  'Courtyard5Winter', 'VerifyCourtyard5Winter', 'Courtyard5CurbSnow',
                  'VerifyCourtyard5CurbSnow', 'StreetSnow', 'VerifyStreetSnow',
                  'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall',
-                 'StreetSnowfall', 'VerifyStreetSnowfall', 'WinterMenu', 'Open', 'Play')]
+                 'StreetSnowfall', 'VerifyStreetSnowfall', 'WinterMenu',
+                 'StreetNoGrass', 'VerifyStreetNoGrass', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -42,7 +43,7 @@ if ($Mode -eq 'Open' -or $Mode -eq 'Play') {
 }
 
 $env:PEREULKI_ROOT = $PSScriptRoot
-if ($Mode -ne 'WinterMenu') {
+if ($Mode -notin @('WinterMenu', 'StreetNoGrass', 'VerifyStreetNoGrass')) {
     $env:PEREULKI_TRANSFER = (Resolve-Path -LiteralPath $TransferRoot).Path
 }
 $script = switch ($Mode) {
@@ -62,6 +63,8 @@ $script = switch ($Mode) {
     'StreetSnowfall' { 'courtyard5_snowfall.py' }
     'VerifyStreetSnowfall' { 'courtyard5_snowfall.py' }
     'WinterMenu' { 'import_winter_menu.py' }
+    'StreetNoGrass' { 'street_no_grass.py' }
+    'VerifyStreetNoGrass' { 'street_no_grass.py' }
 }
 $script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
 $saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
@@ -71,6 +74,11 @@ if ($Mode -eq 'WinterMenu') {
     if (!$MenuPhoto) { $MenuPhoto = Join-Path $PSScriptRoot 'Art\MenuWinter.png' }
     $env:PEREULKI_MENU_PHOTO = (Resolve-Path -LiteralPath $MenuPhoto).Path
     $env:PEREULKI_MENU_REPORT = $report
+}
+if ($Mode -in @('StreetNoGrass', 'VerifyStreetNoGrass')) {
+    $env:PEREULKI_GRASS_VERIFY = if ($Mode -eq 'VerifyStreetNoGrass') { '1' } else { '0' }
+    $leaf = if ($Mode -eq 'VerifyStreetNoGrass') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'StreetNoGrass') $leaf
 }
 if ($Mode -eq 'Navigation') {
     $report = Join-Path $saved 'StreetNavigationUE.json'
@@ -107,7 +115,8 @@ $log = Join-Path $saved "Pereulki-$Mode.log"
 $before = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue
 $started = [DateTime]::UtcNow
 $argsForEditor = @('"' + $UnrealProject + '"', '-run=pythonscript', '-script="' + $script + '"',
-    "-abslog=`"$log`"", '-unattended', '-nullrhi', '-nosplash', '-nosound', '-nop4', '-NoCrashDialog', '-ddc=NoShared')
+    "-abslog=`"$log`"", '-unattended', '-nullrhi', '-nosplash', '-nosound', '-nop4', '-NoCrashDialog')
+if (!($UnrealArguments -like '-ddc=*')) { $argsForEditor += '-ddc=NoShared' }
 $argsForEditor += $UnrealArguments
 $process = Start-Process -FilePath $editorCmd -ArgumentList $argsForEditor -PassThru -Wait -WindowStyle Hidden
 $current = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue
