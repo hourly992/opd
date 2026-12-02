@@ -4,12 +4,13 @@ param(
                  'Courtyard5Winter', 'VerifyCourtyard5Winter', 'Courtyard5CurbSnow',
                  'VerifyCourtyard5CurbSnow', 'StreetSnow', 'VerifyStreetSnow',
                  'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall',
-                 'StreetSnowfall', 'VerifyStreetSnowfall', 'Open', 'Play')]
+                 'StreetSnowfall', 'VerifyStreetSnowfall', 'WinterMenu', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
     [string]$TransferRoot,
     [string]$AutoSdkRoot,
+    [string]$MenuPhoto,
     [string[]]$UnrealArguments = @()
 )
 
@@ -41,7 +42,9 @@ if ($Mode -eq 'Open' -or $Mode -eq 'Play') {
 }
 
 $env:PEREULKI_ROOT = $PSScriptRoot
-$env:PEREULKI_TRANSFER = (Resolve-Path -LiteralPath $TransferRoot).Path
+if ($Mode -ne 'WinterMenu') {
+    $env:PEREULKI_TRANSFER = (Resolve-Path -LiteralPath $TransferRoot).Path
+}
 $script = switch ($Mode) {
     'Import' { 'import_street.py' }
     'Verify' { 'verify_street.py' }
@@ -58,11 +61,17 @@ $script = switch ($Mode) {
     'VerifyCourtyard5Snowfall' { 'courtyard5_snowfall.py' }
     'StreetSnowfall' { 'courtyard5_snowfall.py' }
     'VerifyStreetSnowfall' { 'courtyard5_snowfall.py' }
+    'WinterMenu' { 'import_winter_menu.py' }
 }
 $script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
 $saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
 New-Item -ItemType Directory -Force -Path $saved | Out-Null
 $report = Join-Path $saved "Street$Mode.json"
+if ($Mode -eq 'WinterMenu') {
+    if (!$MenuPhoto) { $MenuPhoto = Join-Path $PSScriptRoot 'Art\MenuWinter.png' }
+    $env:PEREULKI_MENU_PHOTO = (Resolve-Path -LiteralPath $MenuPhoto).Path
+    $env:PEREULKI_MENU_REPORT = $report
+}
 if ($Mode -eq 'Navigation') {
     $report = Join-Path $saved 'StreetNavigationUE.json'
     $env:PEREULKI_NAV_REPORT = $report

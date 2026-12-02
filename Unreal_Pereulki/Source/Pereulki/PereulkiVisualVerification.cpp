@@ -97,6 +97,33 @@ void APereulkiController::BeginVisualVerification()
     StreetPawn->GetCharacterMovement()->DisableMovement();
     const FVector Start = Arrival.GetLocation();
     const FRotator StartView = Arrival.Rotator();
+    bVerifyMenu = FParse::Param(FCommandLine::Get(), TEXT("PereulkiMenuQA"));
+    if (bVerifyMenu)
+    {
+        using Page = EPereulkiPage;
+        const FString FontDirectory = FPaths::ProjectContentDir() / TEXT("Pereulki/Data/Menu");
+        if (!Interface || !FPaths::FileExists(FontDirectory / TEXT("Caveat-Bold.ttf")) ||
+            !FPaths::FileExists(FontDirectory / TEXT("PTSans.ttf")) ||
+            !LoadObject<UTexture2D>(nullptr, TEXT("/Game/Pereulki/Gameplay/T_WinterMenu.T_WinterMenu")))
+        {
+            UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA missing a font or the winter background"));
+            FinishVisualVerification(false);
+            return;
+        }
+        VisualShots = {
+            { TEXT("01_main_menu"), Start, StartView, 13.0f, true },
+            { TEXT("02_continue_transition"), Start, StartView, 13.0f, true, false, TEXT("Continue"), Page::ContinueSlots, 0.23f },
+            { TEXT("03_continue_slots"), Start, StartView, 13.0f, true, false, NAME_None, Page::ContinueSlots },
+            { TEXT("04_return_from_slots"), Start, StartView, 13.0f, true, false, TEXT("Back"), Page::Main },
+            { TEXT("05_settings_transition"), Start, StartView, 13.0f, true, false, TEXT("Settings"), Page::Settings, 0.23f },
+            { TEXT("06_settings"), Start, StartView, 13.0f, true, false, NAME_None, Page::Settings },
+            { TEXT("07_return_from_settings"), Start, StartView, 13.0f, true, false, TEXT("Back"), Page::Main },
+            { TEXT("08_new_game"), Start, StartView, 13.0f, true, false, TEXT("New"), Page::Employment },
+            { TEXT("09_return_from_new_game"), Start, StartView, 13.0f, true, false, TEXT("Back"), Page::Main }
+        };
+        NextVisualShot();
+        return;
+    }
 
     // Unity StreetCourtVarietyAsphalt's southwest Court 7 drive, projected to
     // the authored ground by a real trace after Unity→Unreal axis conversion.
@@ -250,7 +277,20 @@ void APereulkiController::NextVisualShot()
         return;
     }
     const FVisualShot& Shot = VisualShots[VisualIndex];
-    SetPage(Shot.bMainMenu ? EPereulkiPage::Main : EPereulkiPage::Gameplay);
+    if (!bVerifyMenu || VisualIndex == 0)
+    {
+        SetPage(Shot.bMainMenu ? EPereulkiPage::Main : EPereulkiPage::Gameplay);
+    }
+    else if (!Shot.MenuCommand.IsNone())
+    {
+        Interface->RunCommand(Shot.MenuCommand);
+    }
+    if (bVerifyMenu && Page != Shot.ExpectedMenuPage)
+    {
+        UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA command did not open expected page for %s"), *Shot.Name);
+        FinishVisualVerification(false);
+        return;
+    }
     if (Interface)
     {
         Interface->SetVisibility((Shot.bMainMenu || Shot.bShowHud) ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -301,6 +341,25 @@ void APereulkiController::TickVisualVerification()
         }
         return;
     }
+    const FVisualShot& Shot = VisualShots[VisualIndex];
+    if (Shot.CaptureDuringTransition > 0.0f)
+    {
+        if (Elapsed >= Shot.CaptureDuringTransition)
+        {
+            if (!Interface->IsMenuAnimating())
+            {
+                UE_LOG(LogTemp, Error, TEXT("PEREULKI_MENU_QA transition was not active at %.3f s for %s"),
+                    Elapsed, *Shot.Name);
+                FinishVisualVerification(false);
+                return;
+            }
+            UE_LOG(LogTemp, Display, TEXT("PEREULKI_MENU_QA transition active at %.3f s for %s"), Elapsed, *Shot.Name);
+            PendingScreenshot = VisualDirectory / (Shot.Name + TEXT(".png"));
+            IFileManager::Get().Delete(*PendingScreenshot, false, true);
+            FScreenshotRequest::RequestScreenshot(PendingScreenshot, true, false);
+        }
+        return;
+    }
     if (Elapsed < VisualWarmup)
     {
         return;
@@ -329,7 +388,6 @@ void APereulkiController::TickVisualVerification()
         UE_LOG(LogTemp, Display, TEXT("PEREULKI_VISUAL_QA supplied surface textures fully resident for %s"),
             *VisualShots[VisualIndex].Name);
     }
-    const FVisualShot& Shot = VisualShots[VisualIndex];
     FrameSamples.Sort();
     const double Mean = Average(FrameSamples);
     const int32 P95 = FMath::Clamp(FMath::CeilToInt(FrameSamples.Num() * 0.95) - 1, 0, FrameSamples.Num() - 1);

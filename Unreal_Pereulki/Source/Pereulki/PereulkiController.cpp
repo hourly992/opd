@@ -144,7 +144,7 @@ void APereulkiController::PlayerTick(const float DeltaSeconds)
         TickVisualVerification();
         return;
     }
-    if (WasInputKeyJustPressed(EKeys::Escape))
+    if (WasInputKeyJustPressed(EKeys::Escape) && (!Interface || !Interface->IsMenuAnimating()))
     {
         ExecuteCommand(Page == EPereulkiPage::Gameplay ? FName(TEXT("Pause")) : FName(TEXT("Back")));
     }

@@ -4,7 +4,8 @@ param(
     [string]$AutoSdkRoot = $env:UE_SDKS_ROOT,
     [ValidateSet('Development', 'Shipping')]
     [string]$Configuration = 'Development',
-    [switch]$ReuseBinaries
+    [switch]$ReuseBinaries,
+    [switch]$Candidate
 )
 
 Set-StrictMode -Version Latest
@@ -39,7 +40,8 @@ try {
     }
 
     $project = Join-Path $buildRoot 'Pereulki.uproject'
-    $stage = Join-Path $buildRoot 'Build'
+    $stageFolder = if ($Candidate) { 'Build\Candidate' } else { 'Build' }
+    $stage = Join-Path $buildRoot $stageFolder
     $buildFlag = if ($ReuseBinaries) { '-skipbuild' } else { '-build' }
     $arguments = @(
         'BuildCookRun', "-project=$project", '-unattended', '-nop4', '-utf8output',
@@ -52,7 +54,7 @@ try {
     & $automation @arguments
     if ($LASTEXITCODE -ne 0) { throw "Unreal packaging exited with code $LASTEXITCODE" }
 
-    $player = Join-Path $projectRoot 'Build\Windows\Pereulki.exe'
+    $player = Join-Path (Join-Path $projectRoot $stageFolder) 'Windows\Pereulki.exe'
     if (-not (Test-Path -LiteralPath $player -PathType Leaf)) {
         throw "Packaging did not produce $player"
     }

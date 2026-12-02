@@ -12,7 +12,6 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
-#include "Engine/Texture2D.h"
 #include "GameFramework/GameUserSettings.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -348,6 +347,10 @@ bool UPereulkiWidget::HasSignature() const
 
 void UPereulkiWidget::RunCommand(const FName Action)
 {
+    if (IsMenuAnimating())
+    {
+        return;
+    }
     if (Action == TEXT("ClearSignature"))
     {
         if (Signature)
@@ -372,6 +375,11 @@ void UPereulkiWidget::PlayHover()
 
 void UPereulkiWidget::RefreshPage()
 {
+    if (const APereulkiController* Controller = StreetController();
+        Controller && Controller->GetPage() == EPereulkiPage::Gameplay)
+    {
+        RestoreStreetRendering();
+    }
     bRefreshRequested = true;
 }
 
@@ -382,11 +390,7 @@ void UPereulkiWidget::NativeTick(const FGeometry& Geometry, const float DeltaSec
     {
         BuildMenu();
     }
-    FadeIn = FMath::Min(FadeIn + DeltaSeconds * 4.5f, 1.0f);
-    if (Menu)
-    {
-        Menu->SetRenderOpacity(FMath::SmoothStep(0.0f, 1.0f, FadeIn));
-    }
+    UpdateMenu(Geometry, DeltaSeconds);
     if (Hud && Hud->IsVisible())
     {
         UpdateHud(DeltaSeconds);
@@ -400,116 +404,6 @@ void UPereulkiWidget::NativeTick(const FGeometry& Geometry, const float DeltaSec
     }
 }
 
-void UPereulkiWidget::BuildMenu()
-{
-    APereulkiController* Controller = StreetController();
-    if (!Controller)
-    {
-        return;
-    }
-    const EPereulkiPage Page = Controller->GetPage();
-    const bool bGameplay = Page == EPereulkiPage::Gameplay;
-    Hud->SetVisibility(bGameplay ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-    Menu->SetVisibility(bGameplay ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-    if (DisplayedPage != static_cast<int32>(Page))
-    {
-        FadeIn = 0;
-        if (Page != EPereulkiPage::Employment)
-        {
-            Signature = nullptr;
-        }
-        DisplayedPage = static_cast<int32>(Page);
-    }
-    bRefreshRequested = false;
-    Menu->ClearChildren();
-    Notice = nullptr;
-    Backdrop = nullptr;
-    if (bGameplay)
-    {
-        ProgressValue = 0;
-        return;
-    }
-
-    Backdrop = WidgetTree->ConstructWidget<UImage>();
-    if (Page == EPereulkiPage::Main || Page == EPereulkiPage::ContinueSlots || Page == EPereulkiPage::Employment)
-    {
-        UTexture2D* Photo = LoadObject<UTexture2D>(nullptr,
-            TEXT("/Game/Pereulki/Textures/T_autumn_menu.T_autumn_menu"), nullptr, LOAD_NoWarn);
-        if (!Photo)
-        {
-            Photo = LoadObject<UTexture2D>(nullptr,
-                TEXT("/Game/Pereulki/Gameplay/StreetAutumnPhoto.StreetAutumnPhoto"), nullptr, LOAD_NoWarn);
-        }
-        if (Photo)
-        {
-            Backdrop->SetBrushFromTexture(Photo);
-            Backdrop->SetColorAndOpacity(FLinearColor(0.70f, 0.68f, 0.64f));
-        }
-        else
-        {
-            Backdrop->SetColorAndOpacity(FLinearColor(0.035f, 0.047f, 0.052f));
-        }
-    }
-    else
-    {
-        Backdrop->SetColorAndOpacity(FLinearColor(0.02f, 0.026f, 0.03f, 0.72f));
-    }
-    Fill(*Menu, Backdrop);
-    if (Page == EPereulkiPage::Employment)
-    {
-        BuildEmployment();
-        return;
-    }
-
-    const bool bMain = Page == EPereulkiPage::Main;
-    UVerticalBox* Box = MakeCard(*Menu, bMain ? FVector2D(0.1, 0.5) : FVector2D(0.5, 0.5),
-        bMain ? FVector2D(0, 0.5) : FVector2D(0.5, 0.5), FVector2D::ZeroVector,
-        bMain ? 410 : 450, Glass, true);
-    switch (Page)
-    {
-    case EPereulkiPage::Main:
-        AddText(*Box, TEXT("ХАНТЫ-МАНСИЙСК"), 12, Secondary, true);
-        AddText(*Box, TEXT("Переулки"), 57, Paper, true);
-        AddText(*Box, TEXT("Улица Дунина-Горкавича"), 18, Secondary);
-        AddButton(*Box, TEXT("Продолжить"), TEXT("Continue"));
-        AddButton(*Box, TEXT("Новая игра"), TEXT("New"), true);
-        AddButton(*Box, TEXT("Настройки"), TEXT("Settings"));
-        AddButton(*Box, TEXT("Выход"), TEXT("Quit"));
-        break;
-    case EPereulkiPage::ContinueSlots:
-        AddText(*Box, TEXT("Сохранения"), 33, Paper, true);
-        for (int32 SaveSlot = 0; SaveSlot < APereulkiController::SlotCount; ++SaveSlot)
-        {
-            AddButton(*Box, Controller->GetSlotLabel(SaveSlot), FName(*FString::Printf(TEXT("Slot%d"), SaveSlot + 1)));
-        }
-        AddButton(*Box, TEXT("Назад"), TEXT("Back"));
-        break;
-    case EPereulkiPage::Pause:
-        AddText(*Box, TEXT("Пауза"), 35, Paper, true);
-        AddButton(*Box, TEXT("Продолжить"), TEXT("Resume"), true);
-        AddButton(*Box, TEXT("Сохранить"), TEXT("Save"));
-        AddButton(*Box, TEXT("Настройки"), TEXT("Settings"));
-        AddButton(*Box, TEXT("Сохранить и в меню"), TEXT("SaveMain"));
-        AddButton(*Box, TEXT("Выход"), TEXT("Quit"));
-        break;
-    case EPereulkiPage::Settings:
-        BuildSettings(*Box);
-        break;
-    case EPereulkiPage::Summary:
-        AddText(*Box, TEXT("Остановка убрана"), 32, Paper, true);
-        AddText(*Box, FString::Printf(TEXT("Предметов собрано    %d из %d"),
-            Controller->GetCollectedCount(), Controller->GetLitterCount()), 19, Paper);
-        AddText(*Box, FString::Printf(TEXT("Полных пакетов    %d"), Controller->GetBagsPlaced()), 19, Paper);
-        AddText(*Box, FString::Printf(TEXT("Награда    +%d ₽"), Controller->GetReward()), 20, Orange, true);
-        AddButton(*Box, TEXT("Продолжить прогулку"), TEXT("Resume"), true);
-        break;
-    default:
-        break;
-    }
-    Notice = MakeText(TEXT(""), 14, Orange, true);
-    SetRow(*Box, Notice, FMargin(0, 5, 0, 0));
-}
-
 void UPereulkiWidget::BuildEmployment()
 {
     APereulkiController* Controller = StreetController();
@@ -517,7 +411,7 @@ void UPereulkiWidget::BuildEmployment()
     {
         return;
     }
-    UVerticalBox* Document = MakeCard(*Menu, FVector2D(0.5, 0.5), FVector2D(1, 0.5),
+    UVerticalBox* Document = MakeCard(*CurrentPage, FVector2D(0.5, 0.5), FVector2D(1, 0.5),
         FVector2D(63, 0), 530, FLinearColor(0.88f, 0.81f, 0.69f, 0.98f));
     AddText(*Document, TEXT("УЧАСТОК БЛАГОУСТРОЙСТВА"), 13, Ink, true);
     AddText(*Document, TEXT("Ханты-Мансийск, ул. Дунина-Горкавича"), 14, Ink);
@@ -535,7 +429,7 @@ void UPereulkiWidget::BuildEmployment()
     SetRow(*Document, Signature);
     AddButton(*Document, TEXT("Очистить подпись"), TEXT("ClearSignature"));
 
-    UVerticalBox* Slots = MakeCard(*Menu, FVector2D(0.5, 0.5), FVector2D(0, 0.5),
+    UVerticalBox* Slots = MakeCard(*CurrentPage, FVector2D(0.5, 0.5), FVector2D(0, 0.5),
         FVector2D(82, 0), 272, Glass, true);
     AddText(*Slots, TEXT("Слот сохранения"), 23, Paper, true);
     for (int32 SaveSlot = 0; SaveSlot < APereulkiController::SlotCount; ++SaveSlot)

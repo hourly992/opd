@@ -10,9 +10,12 @@
 class APereulkiController;
 class UPereulkiWidget;
 class SStreetSignature;
+enum class EPereulkiPage : uint8;
 class UBorder;
 class UCanvasPanel;
+class UGameViewportClient;
 class UImage;
+class UMaterialInterface;
 class UProgressBar;
 class UTextBlock;
 class UVerticalBox;
@@ -65,9 +68,11 @@ public:
     bool HasSignature() const;
     void RunCommand(FName Action);
     void PlayHover();
+    bool IsMenuAnimating() const { return TransitionStarted > 0; }
 
 protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
+    virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float DeltaSeconds) override;
 
 private:
@@ -102,7 +107,31 @@ private:
     TObjectPtr<UProgressBar> Progress;
 
     UPROPERTY()
-    TObjectPtr<UImage> Backdrop;
+    TObjectPtr<UImage> MenuBackdrop;
+
+    UPROPERTY()
+    TObjectPtr<UImage> StreetDimmer;
+
+    UPROPERTY()
+    TObjectPtr<UImage> TabGlass;
+
+    UPROPERTY()
+    TObjectPtr<UCanvasPanel> FrontTitle;
+
+    UPROPERTY()
+    TObjectPtr<UCanvasPanel> MainPage;
+
+    UPROPERTY()
+    TObjectPtr<UCanvasPanel> MainRows;
+
+    UPROPERTY()
+    TObjectPtr<UCanvasPanel> CurrentPage;
+
+    UPROPERTY()
+    TObjectPtr<UCanvasPanel> OutgoingPage;
+
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> MenuGlassMaterial;
 
     UPROPERTY()
     TObjectPtr<UComboBoxString> ResolutionCombo;
@@ -115,7 +144,20 @@ private:
 
     TArray<FIntPoint> Resolutions;
     int32 DisplayedPage = INDEX_NONE;
-    float FadeIn = 0;
+    struct FMainRow
+    {
+        UImage* Glass = nullptr;
+        UPereulkiCommandButton* Button = nullptr;
+        float Hover = 0;
+    };
+
+    TArray<FMainRow> MainButtons;
+    TWeakObjectPtr<UGameViewportClient> MenuViewport;
+    FVector2D MenuExtent = FVector2D(2560, 1440);
+    int32 PreviousPage = INDEX_NONE;
+    double TransitionStarted = 0;
+    bool bFrontMenu = false;
+    bool bUpdateMenuLayout = true;
     float ProgressValue = 0;
     bool bRefreshRequested = true;
 
@@ -128,6 +170,13 @@ private:
     void BuildHud();
     void UpdateHud(float DeltaSeconds);
     void BuildMenu();
+    void BuildFrontMenu();
+    void BuildFrontTab(EPereulkiPage Page);
+    void UpdateMenu(const FGeometry& Geometry, float DeltaSeconds);
+    void UpdateFrontLayout(FVector2D Extent);
+    void DiscardOutgoingPage();
+    void RestoreStreetRendering();
+    UTextBlock* MakeMenuText(const TCHAR* Value, float PixelSize, FLinearColor Colour, bool bHandwritten);
     void BuildEmployment();
     void BuildSettings(UVerticalBox& Box);
 

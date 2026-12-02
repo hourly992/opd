@@ -91,3 +91,15 @@ python .\Scripts\unreal\street_snow_profile.py .\Transfer .\Transfer\StreetSnow
 ```
 
 Исполняемый файл появляется в `Build/Windows/Pereulki.exe`. Сохраняйте остальные папки пакета рядом с ним. Для запуска из лаунчера выберите этот файл в настройках или распакуйте Windows-архив игры в `Game` рядом с лаунчером.
+
+### Зимнее главное меню
+
+Главный экран собран в UMG по исходному меню Unity. Фон `Art/MenuWinter.png` снят с оригинальной камеры на зимней карте Street. В `Art/MenuFonts` находятся Caveat Bold и PT Sans с лицензиями OFL.
+
+Подготовьте или обновите игровые ассеты меню перед упаковкой.
+
+```powershell
+.\Run-Editor.ps1 -Mode WinterMenu
+```
+
+Чтобы подставить новый кадр с той же камеры, передайте `-MenuPhoto <путь-к-PNG>`. Проверка `Pereulki.exe -PereulkiVisualQA -PereulkiMenuQA` сохраняет главный экран, вкладки и промежуточные кадры переходов в `Saved/VisualQA`. Для выпуска с проверкой перед заменой основной сборки `Scripts/Package-Windows.ps1 -Candidate` сохраняет пакет в `Build/Candidate/Windows`.

@@ -141,6 +141,9 @@ private:
         float Hour = 0;
         bool bMainMenu = false;
         bool bShowHud = false;
+        FName MenuCommand;
+        EPereulkiPage ExpectedMenuPage = EPereulkiPage::Main;
+        float CaptureDuringTransition = 0.0f;
     };
 
     TArray<FVisualShot> VisualShots;
@@ -154,6 +157,7 @@ private:
     float VisualWarmup = 5;
     float VisualSample = 3;
     int32 VisualIndex = INDEX_NONE;
+    bool bVerifyMenu = false;
 
     void GatherLitter();
     int32 TraceLitter(float Reach) const;
