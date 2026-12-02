@@ -76,7 +76,7 @@ def material(context, path, kind):
                        world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
     flat = graph.node("Constant3Vector", constant=unreal.LinearColor(0, 0, 1, 1))
     base_normal = graph.transform(flat, "TANGENT", "WORLD")
-    if kind == "ribbon":
+    if kind in ("ribbon", "bank"):
         vertex = graph.node("VertexColor")
         sides = [build_surface(context, graph, side, world) for side in ("lawn", "pavement")]
         color, roughness, detail, specular = [combine(graph, *sides, vertex, i, dims)
@@ -86,6 +86,28 @@ def material(context, path, kind):
             float varied=.78+.22*sin(dot(p,float2(11.2,6.3)))*cos(p.y*8.1);
             return lerp(Snow,float3(.28,.247,.215)*varied,Dirt);
         """, World=world, Snow=color, Dirt=(vertex, "B"))
+        if kind == "bank":
+            # The ground projection remains exact at the toe. Prints on the path
+            # give way to compacted, granular snow as the drift rises.
+            packed = graph.custom("Depth above the existing snow", 1,
+                                  "return smoothstep(.030,.31,Depth);", Depth=(vertex, "G"))
+            color = graph.custom("Weathered flakes in the body of the drift", 3, """
+                float3 p=World*.01;
+                float waves=sin(dot(p,float3(4.81,3.17,5.2))+sin(p.y*3.1+p.z*9.0))
+                   *cos(dot(p,float3(-5.51,6.72,7.3)));
+                float coarse=sin(dot(p,float3(13.7,-17.2,26.1)))*sin(dot(p,float3(19.61,7.19,-17.1)));
+                float grain=sin(dot(p,float3(381,201,115)))*sin(dot(p,float3(-183,391,175)));
+                float shade=.60 + .039*waves + .025*coarse + .010*grain;
+                float3 crust=lerp(shade.xxx*float3(1,.996,.988),float3(.30,.273,.248),Dirt*.95);
+                return lerp(Floor,crust,Packed);
+            """, Floor=color, Packed=packed, Dirt=(vertex, "B"), World=world)
+            detail = graph.custom("Microrelief in packed snow", 3, """
+                float3 p=World*.01;
+                float2 grain=float2(sin(dot(p,float3(168,76,132))),cos(dot(p,float3(-118,187,113))));
+                float2 crust=.05*grain + .09*float2(sin(dot(p,float3(28.1,-13.7,11))),
+                                                   cos(dot(p,float3(16.7,29.8,17))));
+                return normalize(lerp(Original,float3(crust,1),Packed));
+            """, Original=detail, Packed=packed, World=world)
     else:
         color, roughness, detail, specular = build_surface(context, graph, kind, world)
     normal = graph.custom("Shared world-space microrelief along the join", 3, """
