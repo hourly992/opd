@@ -2,7 +2,8 @@
 param(
     [ValidateSet('Build', 'Import', 'Verify', 'Navigation', 'Courtyard5', 'VerifyCourtyard5',
                  'Courtyard5Winter', 'VerifyCourtyard5Winter', 'Courtyard5CurbSnow',
-                 'VerifyCourtyard5CurbSnow', 'StreetSnow', 'VerifyStreetSnow', 'Open', 'Play')]
+                 'VerifyCourtyard5CurbSnow', 'StreetSnow', 'VerifyStreetSnow',
+                 'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -52,6 +53,8 @@ $script = switch ($Mode) {
     'VerifyCourtyard5CurbSnow' { 'courtyard5_curb_snow.py' }
     'StreetSnow' { 'street_snow.py' }
     'VerifyStreetSnow' { 'street_snow.py' }
+    'Courtyard5Snowfall' { 'courtyard5_snowfall.py' }
+    'VerifyCourtyard5Snowfall' { 'courtyard5_snowfall.py' }
 }
 $script = Join-Path $PSScriptRoot "Scripts\unreal\$script"
 $saved = Join-Path (Split-Path -Parent $UnrealProject) 'Saved'
@@ -80,6 +83,11 @@ if ($Mode -in 'StreetSnow', 'VerifyStreetSnow') {
     $env:PEREULKI_STREET_SNOW_VERIFY = if ($Mode -eq 'VerifyStreetSnow') { '1' } else { '0' }
     $leaf = if ($Mode -eq 'VerifyStreetSnow') { 'Verified.json' } else { 'Applied.json' }
     $report = Join-Path (Join-Path $saved 'StreetSnow') $leaf
+}
+if ($Mode -in 'Courtyard5Snowfall', 'VerifyCourtyard5Snowfall') {
+    $env:PEREULKI_SNOWFALL_VERIFY = if ($Mode -eq 'VerifyCourtyard5Snowfall') { '1' } else { '0' }
+    $leaf = if ($Mode -eq 'VerifyCourtyard5Snowfall') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'Courtyard5Snowfall') $leaf
 }
 $log = Join-Path $saved "Pereulki-$Mode.log"
 $before = Get-Item -LiteralPath $report -ErrorAction SilentlyContinue

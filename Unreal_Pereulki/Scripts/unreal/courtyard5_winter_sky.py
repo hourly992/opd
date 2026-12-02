@@ -16,8 +16,8 @@ EDITOR = unreal.MaterialEditingLibrary
 CLOUD_COLOR = """
 float3 dir=normalize(-View);
 float height=saturate(dir.z);
-float2 plane=dir.xy/max(dir.z+.27,.22);
-float2 p=plane*1.72+float2(7.21,3.37);
+float2 plane=dir.xy/max(dir.z+.31,.25);
+float2 p=plane*float2(1.06,1.80)+float2(7.21,3.37);
 float signal=0;
 float amplitude=.56;
 [unroll] for (int level=0;level<4;++level)
@@ -34,13 +34,13 @@ float amplitude=.56;
     p=float2(.86*p.x-.51*p.y,.51*p.x+.86*p.y)*2.12+float2(2.6,-1.8);
     amplitude*=.49;
 }
-float cloud=smoothstep(.22,.78,signal);
+float bank=smoothstep(.31,.75,signal);
 float horizon=1-smoothstep(.015,.47,height);
 float horizonFade=smoothstep(-.075,.07,dir.z);
-float shade=lerp(.88,1.09,cloud)*lerp(.97,1.14,horizon);
+float shade=lerp(.74,1.10,bank)*lerp(.92,1.14,horizon);
 shade=lerp(.83,shade,horizonFade);
-float3 day=shade*float3(.97,.991,1)*475;
-float3 twilight=shade*float3(.91,.97,1)*33;
+float3 day=shade*float3(.980,.991,1)*460;
+float3 twilight=shade*float3(.93,.962,1)*33;
 float3 night=shade*float3(.69,.78,.92)*.26;
 return lerp(lerp(twilight,day,saturate(Daylight)),night,saturate(Night));
 """
@@ -61,7 +61,8 @@ def apply(context):
             NAME, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
     if not asset:
         raise RuntimeError("Failed to create the winter sky material")
-    EDITOR.delete_all_material_expressions(asset)
+    for expression in list(EDITOR.get_material_expressions(asset)):
+        EDITOR.delete_material_expression(asset, expression)
     asset.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
     asset.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
     asset.set_editor_property("two_sided", True)

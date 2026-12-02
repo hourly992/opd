@@ -14,6 +14,7 @@ import unreal
 
 MAP = "/Game/Pereulki/Maps/Street"
 FOLDER = "/Game/Pereulki/Courtyard5/"
+COURTYARD_SNOWFALL_TAG = "Pereulki.Courtyard5.Snowfall"
 MODULES = ("courtyard5_facades", "courtyard5_surfaces", "courtyard5_vegetation")
 
 
@@ -45,12 +46,12 @@ def transform_values(transform):
             vector(transform.scale3d)]
 
 
-def snapshot(context, omit_tag=None):
+def snapshot(context, omit_tag=None, *, omit_tags=()):
     actors = {}
     bindings = {}
     lighting = {}
     for actor in context.actors.get_all_level_actors():
-        if omit_tag and actor.actor_has_tag(omit_tag):
+        if (omit_tag and actor.actor_has_tag(omit_tag)) or any(actor.actor_has_tag(tag) for tag in omit_tags):
             continue
         name = str(actor.get_name())
         kind = str(actor.get_class().get_name())

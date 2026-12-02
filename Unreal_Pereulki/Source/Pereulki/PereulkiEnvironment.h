@@ -59,6 +59,9 @@ private:
     TArray<TObjectPtr<UMaterialInstanceDynamic>> StarMaterials;
 
     UPROPERTY()
+    TObjectPtr<UMaterialInstanceDynamic> CourtyardSnowfall;
+
+    UPROPERTY()
     TArray<TObjectPtr<ASpotLight>> WindowSpillPool;
 
     struct FManagedLight

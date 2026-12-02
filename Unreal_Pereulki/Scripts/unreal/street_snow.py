@@ -13,7 +13,7 @@ import time
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from courtyard5 import emit, hash_manifest, setup, snapshot
+from courtyard5 import COURTYARD_SNOWFALL_TAG, emit, hash_manifest, setup, snapshot
 from courtyard5_curb_profile import fit
 from courtyard5_curb_snow import MATERIAL as PILOT_MATERIAL, STAMP, MESH as PILOT_MESH
 from courtyard5_curb_snow import build_mesh as build_pilot_mesh, find_snow as find_pilot, mount as mount_pilot
@@ -125,7 +125,7 @@ def attach_tile(context, existing, label, mesh, location, ribbon_material):
 
 
 def validate_bindings(context, baseline, destinations):
-    actors, bindings, _ = snapshot(context, omit_tag=TAG)
+    actors, bindings, _ = snapshot(context, omit_tags=(TAG, COURTYARD_SNOWFALL_TAG))
     if hash_manifest(actors) != baseline["actors_sha256"]:
         raise RuntimeError("An original Street actor, transform, mesh or collision changed")
     residual = {key: value for key, value in bindings.items() if key not in destinations}
@@ -179,7 +179,7 @@ def apply(context):
         apply_pilot(context, {})
         context.report_dir = previous
     pilot = find_pilot(context)
-    actors, bindings, _ = snapshot(context, omit_tag=TAG)
+    actors, bindings, _ = snapshot(context, omit_tags=(TAG, COURTYARD_SNOWFALL_TAG))
     baseline = {
         "original_actors": len(actors),
         "actors_sha256": hash_manifest(actors),
