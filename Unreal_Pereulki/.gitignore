@@ -6,3 +6,6 @@ Saved/
 .vs/
 *.sln
 __pycache__/
+Content/
+Transfer/
+Reports/
