@@ -83,7 +83,10 @@ def asset_for_tile(context, path, data, stamp, ribbon_material):
     )
     buffers.set_editor_property("normals", [unreal.Vector(*row) for row in data["normals"]])
     buffers.set_editor_property("vertex_colors", [unreal.LinearColor(*row) for row in data["colors"]])
-    buffers.set_editor_property("uv0", [unreal.Vector2D(x, y) for x, y, _ in vertices])
+    uv = data.get("uv0")
+    if uv is None:
+        uv = [(x, y) for x, y, _ in vertices]
+    buffers.set_editor_property("uv0", [unreal.Vector2D(*row) for row in uv])
     unreal.GeometryScript_MeshEdits.append_buffers_to_mesh(dynamic, buffers, defer_change_notifications=True)
     if dynamic.get_triangle_count() != len(triangles):
         raise RuntimeError(f"Missing triangles for snow mesh {path}")

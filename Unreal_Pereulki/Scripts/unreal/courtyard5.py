@@ -15,6 +15,7 @@ import unreal
 MAP = "/Game/Pereulki/Maps/Street"
 FOLDER = "/Game/Pereulki/Courtyard5/"
 COURTYARD_SNOWFALL_TAG = "Pereulki.Courtyard5.Snowfall"
+STREET_SNOW_SCANS_TAG = "Pereulki.StreetSnow.Scans"
 MODULES = ("courtyard5_facades", "courtyard5_surfaces", "courtyard5_vegetation")
 
 

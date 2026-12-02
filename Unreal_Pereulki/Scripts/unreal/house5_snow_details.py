@@ -9,10 +9,10 @@ import sys
 import unreal
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from courtyard5 import emit, hash_manifest, setup, snapshot, vector
+from courtyard5 import STREET_SNOW_SCANS_TAG, emit, hash_manifest, setup, snapshot, vector
 from courtyard5_curb_snow import MATERIAL, STAMP
 from house5_snow_material import make as make_raised_snow
-from house5_snow_transitions import build as build_transitions
+from house5_snow_transitions import apron_transition
 from street_snow import asset_for_tile
 from street_snow_material import material as street_snow_material
 from transfer_format import read_json
@@ -24,7 +24,7 @@ AUDIT = "House5SnowDetails"
 
 
 def protected(context):
-    actors, bindings, lighting = snapshot(context, omit_tag=TAG)
+    actors, bindings, lighting = snapshot(context, omit_tags=(TAG, STREET_SNOW_SCANS_TAG))
     return {"actors": len(actors), "layout": hash_manifest(actors),
             "bindings": hash_manifest(bindings), "lights": hash_manifest(lighting)}
 
@@ -54,7 +54,7 @@ def fit_all(context):
         data = {key: chunk[key] for key in ("points", "triangles", "normals", "colors")}
         roofs_and_ledges.append((f"BuildingSnow_{kind}_{number:02}", chunk["origin"], data,
                                  {"kind": kind, "patches": chunk["patches"]}))
-    return [*build_transitions(context), *banks, *roofs_and_ledges], report
+    return [apron_transition(context), *banks, *roofs_and_ledges], report
 
 
 def mount(context, current, label, position, mesh, snow, shadow):

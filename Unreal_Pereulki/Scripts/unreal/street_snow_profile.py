@@ -37,11 +37,11 @@ def segment_distance(x, y, a, b):
 
 
 class Survey:
-    def __init__(self, transfer):
+    def __init__(self, transfer, material_kinds=KIND):
         schema = read_json(transfer / "Data/street.json")
         self.source_hash = schema["sourceSceneSha256"]
         layers = read_json(transfer / "Data/materials.json")["materials"]
-        kinds = {item["id"]: KIND.get(item["name"]) for item in layers}
+        kinds = {item["id"]: material_kinds.get(item["name"]) for item in layers}
         meshes = {item["id"]: item for item in schema["meshes"]}
         self.slots = []
         self.grid = defaultdict(list)
