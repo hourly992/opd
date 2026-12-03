@@ -201,6 +201,14 @@ def sample_run(chain, loop):
     return kept if len(kept) >= 3 or not loop else chain
 
 
+def paving_weight(heights, fallback):
+    lawn, walk, road, _ = heights
+    paving = max(walk, road)
+    if max(lawn, paving) <= -100.:
+        return fallback
+    return float(paving >= lawn - .006)
+
+
 def snow_section(survey, station, s, length, loop, index, paved):
     x, y, nx, ny, top, lawn, path, front, lane_at, road, _ = station
 
@@ -232,7 +240,8 @@ def snow_section(survey, station, s, length, loop, index, paved):
     crown = top + .027 + .022 * (.5 + .5 * drift)
     inner = .44 + .095 * drift
     outer = max(lane_at - front + .045, (.37 if road else .49) + .093 * drift)
-    cap_side = .88 if paved else .23
+    inner_paving = 1. if paved else paving_weight(at(-inner * .74), 0.)
+    outer_paving = 1. if paved else paving_weight(at(lane_at), 1.)
     rim_width = min(front * .31, .030 + .008 * drift + .006 * pulse)
     ahead = .012
     offsets = (*(-inner * value for value in (1., .78, .54, .31, .14)),
@@ -242,32 +251,34 @@ def snow_section(survey, station, s, length, loop, index, paved):
     row = []
     for d in offsets:
         px, py = x + d * nx, y + d * ny
-        lz, wz, rz, cz = at(d)
+        surfaces = at(d)
+        lz, wz, rz, cz = surfaces
         lane = max(wz, rz)
         ground = max(lz, lane)
         if d < 0:
             t = 1. + d / inner
             support = ground if ground > -100. else lawn
             height = blend(support - EPS, crown, smooth(0., 1., t))
-            side = blend(float(lane > lz + .005), float(paved), smooth(0., .86, t))
+            side = blend(paving_weight(surfaces, inner_paving), inner_paving, smooth(0., .70, t))
             steepness, clean = smooth(.07, .55, t), smooth(.14, .66, t)
         elif d <= front + ahead:
             edge = smooth(front - rim_width * 1.85, front + ahead, d)
             support = max(lawn, path, cz)
             height = blend(max(crown, cz + .020), lip_z, edge)
-            side, steepness, clean = blend(float(paved), cap_side, edge), 1., 1.
+            side = blend(inner_paving, outer_paving, smooth(front * .30, front - .45 * rim_width, d))
+            steepness, clean = 1., 1.
         else:
             t = (d - front - ahead) / outer
             support = lane if lane > -100. else path
             height = blend(lip_z, support - EPS, smooth(0., 1., t))
-            side = blend(cap_side, float(lane >= lz - .006), smooth(0., .90, t))
+            side = blend(outer_paving, paving_weight(surfaces, outer_paving), smooth(.12, .90, t))
             steepness = 1. - smooth(.46, .97, t)
             clean = 1. - smooth(.04, .83, t)
         if ground > max(top + .048, support + .02):
             height = ground - EPS
         ripple = .0032 * sin(px * 13.8 + py * 8.6) * cos(py * 12.21 - px * 8.7) * steepness
         height = blend(support - EPS, height + ripple, runout)
-        row.append(((px, py, height), (side, steepness * runout, clean * runout, 1.)))
+        row.append(((px, py, height), (1. if paved else side, steepness * runout, clean * runout, 1.)))
     stone_edge = rim_support > -100 and rim_top - .060 < lip_z < rim_top - .004 and runout > .80
     return row, stone_edge
 
