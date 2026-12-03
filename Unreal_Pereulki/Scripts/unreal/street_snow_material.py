@@ -11,17 +11,29 @@ from courtyard5_winter_supplied import ROOT as TEXTURE_ROOT, SETTINGS
 
 
 ED = unreal.MaterialEditingLibrary
-REVISION = "3"
+REVISION = "5"
 REVISION_KEY = "PereulkiStreetSnowShading"
 SOURCE_NAMES = {"lawn": "snow", "pavement": "asphalt"}
 RESPONSE = {"lawn": (1., .73, .29), "pavement": (.67, .77, .23)}
+FRESH_ALBEDO = {"lawn": (.13, .50, .53, .81), "pavement": (.12, .34, .41, .81)}
 
 
 def node_value(graph, number):
     return graph.node("Constant", r=number)
 
 
-def build_surface(context, graph, kind, world, *, courtyard_freshness=False):
+def snow_albedo(graph, color, kind):
+    dark, clean, packed, fresh = FRESH_ALBEDO[kind]
+    return graph.custom("Snow reflectance with darker tracked details", 3, f"""
+        float luma = dot(Surface,float3(.2126,.7152,.0722));
+        float snow = smoothstep({dark},{clean},luma);
+        float lifted = lerp({packed},{fresh},snow);
+        float strength = smoothstep(.065,.195,luma);
+        return Surface + max(lifted-luma,0.)*strength;
+    """, Surface=color)
+
+
+def build_surface(context, graph, kind, world, *, courtyard_freshness=False, calibrate=True):
     prefix, tile = SETTINGS[SOURCE_NAMES[kind]]
     uv = graph.custom("Shared world projection, " + kind, 2, """
         float2 p=World.xy*.01;
@@ -45,6 +57,8 @@ def build_surface(context, graph, kind, world, *, courtyard_freshness=False):
         float shade=lerp(.83,1.11,saturate(coarse));
         return Cover*Gain*shade + .011;
     """, World=world, Cover=(maps["Color"], "RGB"), Gain=node_value(graph, gain))
+    if calibrate:
+        color = snow_albedo(graph, color, kind)
     if kind == "lawn" and courtyard_freshness:
         color = graph.custom("Fresh snow on the House 5 lawns", 3, """
             float2 p=World.xy*.01;
@@ -71,7 +85,7 @@ def material(context, path, kind):
     folder, name = path.rsplit("/", 1)
     context.assets.make_directory(folder)
     asset = context.assets.load_asset(path) if context.assets.does_asset_exist(path) else None
-    revision = f"{'4' if kind in ('lawn', 'ribbon') else REVISION}:{kind}"
+    revision = f"{REVISION}:{kind}"
     if asset and context.assets.get_metadata_tag(asset, REVISION_KEY) == revision:
         return asset
     if not asset:

@@ -6,7 +6,7 @@ import unreal
 
 from house5_snow_join_geometry import FIELD_MIN, FIELD_SPAN
 from house5_snow_material import ROLES, TEXTURES
-from street_snow_material import ED, Graph, build_surface, combine, node_value
+from street_snow_material import ED, Graph, build_surface, combine, node_value, snow_albedo
 
 
 FOLDER = "/Game/Pereulki/Courtyard5/SnowJoin"
@@ -95,11 +95,11 @@ def clean_snow(context, graph, world, face):
     return color, rough, normal, node_value(graph, .24)
 
 
-def original_snow(context, graph, kind, world, face):
+def original_snow(context, graph, kind, world, face, *, calibrate=True):
     width = (3, 1, 3, 1)
     if kind == "ribbon":
         vertex = graph.node("VertexColor")
-        lawn, paving = [build_surface(context, graph, name, world, courtyard_freshness=True)
+        lawn, paving = [build_surface(context, graph, name, world, courtyard_freshness=True, calibrate=calibrate)
                         for name in ("lawn", "pavement")]
         color, rough, detail, specular = [combine(graph, lawn, paving, vertex, index, dimension)
                                          for index, dimension in enumerate(width)]
@@ -109,7 +109,8 @@ def original_snow(context, graph, kind, world, face):
             return lerp(Snow,float3(.28,.247,.215)*varied,Dirt);
         """, World=world, Snow=color, Dirt=(vertex, "B"))
     else:
-        color, rough, detail, specular = build_surface(context, graph, kind, world, courtyard_freshness=True)
+        color, rough, detail, specular = build_surface(context, graph, kind, world, courtyard_freshness=True,
+                                                      calibrate=calibrate)
     return color, rough, world_normal(graph, face, detail, node_value(graph, .64)), specular
 
 
@@ -120,9 +121,11 @@ def make_material(context, kind, field):
         unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew()))
     if not asset:
         raise RuntimeError(f"Could not create {path}")
-    if context.assets.get_metadata_tag(asset, STAMP) == REVISION:
+    revision = REVISION if kind == "body" else "3"
+    if context.assets.get_metadata_tag(asset, STAMP) == revision:
         return asset
-    ED.delete_all_material_expressions(asset)
+    for expression in list(ED.get_material_expressions(asset)):
+        ED.delete_material_expression(asset, expression)
     asset.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
     asset.set_editor_property("tangent_space_normal", False)
     graph = Graph(asset, defer_outputs=True)
@@ -135,7 +138,7 @@ def make_material(context, kind, field):
                               f"return (World.xy*.01 - float2({FIELD_MIN[0]},{FIELD_MIN[1]}))/{FIELD_SPAN};",
                               World=world)
         scope = graph.tex("House5Scope", field, coords, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-        original = original_snow(context, graph, kind, world, face)
+        original = original_snow(context, graph, kind, world, face, calibrate=False)
         if kind in ("pavement", "ribbon"):
             # Keep the existing footsteps legible in the centre of paths. Their reflectance
             # and normal both converge to the same snow at the buried edges.
@@ -148,16 +151,20 @@ def make_material(context, kind, field):
                 return normalize(lerp(Fresh, Tracked, Wear * .45));
             """, Fresh=snow[2], Tracked=original[2], Wear=weight)
             snow = (color, snow[1], normal, snow[3])
+        # A few long walkway meshes use this material even outside the courtyard mask.
+        # Restore the common snow reflectance there and preserve the authored centre.
+        outer_kind = "lawn" if kind == "lawn" else "pavement"
+        outside = (snow_albedo(graph, original[0], outer_kind), *original[1:])
         lerp = "return lerp(Original, Fresh, Scope);"
         normal_lerp = "return normalize(lerp(Original, Fresh, Scope));"
         snow = tuple(graph.custom("Blend into the surrounding map outside House 5", width, code,
                                   Fresh=fresh, Original=old, Scope=(scope, "R"))
-                     for width, code, fresh, old in zip((3, 1, 3, 1), (lerp, lerp, normal_lerp, lerp), snow, original))
+                     for width, code, fresh, old in zip((3, 1, 3, 1), (lerp, lerp, normal_lerp, lerp), snow, outside))
     for output, node in zip(("BASE_COLOR", "ROUGHNESS", "NORMAL", "SPECULAR"), snow):
         graph.output(node, output)
     graph.connect_outputs()
     ED.recompile_material(asset)
-    context.assets.set_metadata_tag(asset, STAMP, REVISION)
+    context.assets.set_metadata_tag(asset, STAMP, revision)
     save(context, asset)
     return asset
 

@@ -11,20 +11,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from courtyard5 import emit, hash_manifest, setup, snapshot, transform_values
 from courtyard5_curb_snow import STAMP
 from house5_snow_join_material import FOLDER as HOUSE5_SNOW, NAMES as HOUSE5_MATERIALS
-from house5_snow_join_material import clean_snow, original_snow, world_normal
+from house5_snow_join_material import build_materials as house5_snow_materials, clean_snow, original_snow, world_normal
 from instanced_materials import ensure_usage
 from street_snow import asset_for_tile, snow_actors, tile_label
 from street_snow import FIELDS as STREET_SURFACES, inputs as survey_inputs
 from street_snow_contacts_geometry import EXPORT, load_gzip
 from street_snow_material import ED, Graph, TEXTURE_ROOT, build_surface, combine, node_value
+from street_snow_material import material as street_snow_material
 from street_snow_scans import clusters
 from transfer_format import read_json
 
 
 ROOT = "/Game/Pereulki/StreetSnow/Contacts"
 TAG = "Pereulki.StreetSnow.ContactTile"
-MATERIALS = {"curb": ("M_StreetSnow_CurbJoin", "4"), "lawn": ("M_StreetSnow_LawnPile", "1"),
-             "pavement": ("M_StreetSnow_RoadBank", "4")}
+MATERIALS = {"curb": ("M_StreetSnow_CurbJoin", "5"), "lawn": ("M_StreetSnow_LawnPile", "5"),
+             "pavement": ("M_StreetSnow_RoadBank", "5")}
 SCAN_LABELS = {"lawn": "SnowPile_lawn", "pavement": "SnowEmbankment_pavement"}
 ROAD_MATERIAL = STREET_SURFACES["road"]
 COURTYARD_PAVING = f"{HOUSE5_SNOW}/{HOUSE5_MATERIALS['pavement']}"
@@ -66,7 +67,7 @@ def build_material(context, kind):
                               "return smoothstep(.18,.85,Depth)*saturate(Paving);",
                               Depth=(vertex, "B"), Paving=paving_weight)
         color = graph.custom("Snow_01 contrast at the crown", 3,
-                             "return lerp(Surface, .212+Surface*.32, Relief*.86);",
+                             "return lerp(Surface, .54+Surface*.28, Relief*.86);",
                              Surface=color, Relief=relief)
         strength = graph.custom("Keep tread depth on the road", 1, "return .64-.48*Relief;", Relief=relief)
         ground = color, roughness, world_normal(graph, face, detail, strength), specular
@@ -229,6 +230,9 @@ def apply(context):
     context.assets.make_directory(f"{ROOT}/Deposits")
     road_slots = road_material_slots(context)
     protected = protected_state(context, edited, road_slots)
+    street_snow_material(context, STREET_SURFACES["lawn"], "lawn")
+    street_snow_material(context, ROAD_MATERIAL, "pavement")
+    house5_snow_materials(context, transfer / "House5SnowJoin" / "House5SnowJoin.png")
     mats = {kind: build_material(context, kind) for kind in ("curb", *SCAN_LABELS)}
     replaced = use_original_road_snow(context, road_slots)
     report = {"protected": protected, "edited": edited, "meshes": {},
