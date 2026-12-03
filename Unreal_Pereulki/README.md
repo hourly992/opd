@@ -154,3 +154,15 @@ python .\Scripts\export\prepare_house5_winter_palette.py .\Transfer
 .\Run-Editor.ps1 -Mode House5WinterPalette
 .\Run-Editor.ps1 -Mode VerifyHouse5WinterPalette
 ```
+
+### Стыки снега во дворе дома №5
+
+Газоны, пристенные сугробы и гряда у бордюров используют один материал снега в мировых координатах. Следы остаются на проходах и ослабевают возле стыков. Подножие сугроба на газоне врезано в исходный рельеф. Гряда перекрывает камень и уходит под край снега на дорожке. Для пристенных сугробов сохранены исходные меши и их положение.
+
+Выполняйте после подготовки сканов, снега на земле и пристенных сугробов.
+
+```powershell
+python .\Scripts\unreal\house5_snow_join_geometry.py .\Transfer
+.\Run-Editor.ps1 -Mode House5SnowJoin
+.\Run-Editor.ps1 -Mode VerifyHouse5SnowJoin
+```
