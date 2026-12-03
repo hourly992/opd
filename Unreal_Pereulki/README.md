@@ -166,3 +166,11 @@ python .\Scripts\unreal\house5_snow_join_geometry.py .\Transfer
 .\Run-Editor.ps1 -Mode House5SnowJoin
 .\Run-Editor.ps1 -Mode VerifyHouse5SnowJoin
 ```
+
+Для видимой кромки бордюра поверх этого этапа подгоните снег по высоте камня. Снег покрывает большую часть верха. У наружной грани видна прерывистая кромка, а снег с дорожки упирается в нижнюю часть бордюра. Правка обновляет меш `SM_House5CurbRidge`.
+
+```powershell
+python .\Scripts\unreal\house5_curb_reveal_geometry.py .\Transfer
+.\Run-Editor.ps1 -Mode House5CurbReveal
+.\Run-Editor.ps1 -Mode VerifyHouse5CurbReveal
+```
