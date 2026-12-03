@@ -26,9 +26,19 @@ namespace
     const FLinearColor Ink = FColor(23, 18, 12);
     const FLinearColor Rule = FColor(103, 85, 65, 110);
     const FLinearColor Cream = FColor(244, 208, 155);
-    const FLinearColor Amber = FColor(234, 176, 93);
-    const FLinearColor UnselectedSlot = FColor(83, 56, 38);
     const FLinearColor SignatureInk = FColor(34, 54, 91);
+    const FVector2D DeskSlotSize(86, 62);
+    const FVector2D DeskPinSize(16, 16);
+
+    FVector2D DeskSlotPosition(const int32 Index)
+    {
+        return FVector2D(1119 + 91 * Index, 643);
+    }
+
+    FVector2D DeskPinPosition(const int32 Index)
+    {
+        return DeskSlotPosition(Index) + FVector2D(35.5, 43.8);
+    }
 
     UTexture2D* LoadDeskImage(const TCHAR* Filename)
     {
@@ -41,15 +51,24 @@ namespace
         return Texture;
     }
 
-    void StyleSlot(UPereulkiCommandButton& Button, const bool bSelected)
+    void StyleDeskControl(UPereulkiCommandButton& Button, UTexture2D& Surface)
     {
-        const FLinearColor Base = bSelected ? Amber : UnselectedSlot;
+        FSlateBrush Brush;
+        Brush.DrawAs = ESlateBrushDrawType::Image;
+        Brush.SetResourceObject(&Surface);
+        Brush.SetImageSize(FVector2f(Surface.GetSizeX(), Surface.GetSizeY()));
+
         FButtonStyle Style = Button.GetStyle();
-        Style.SetNormal(FSlateRoundedBoxBrush(Base, 6));
-        Style.SetHovered(FSlateRoundedBoxBrush(FMath::Lerp(Base, Cream, .13f), 6));
-        Style.SetPressed(FSlateRoundedBoxBrush(FMath::Lerp(Base, Ink, .17f), 6));
+        Style.SetNormal(Brush);
+        Brush.TintColor = FLinearColor(1.13f, 1.10f, 1.055f);
+        Style.SetHovered(Brush);
+        Brush.TintColor = FLinearColor(.79f, .76f, .72f);
+        Style.SetPressed(Brush);
+        Brush.TintColor = FLinearColor(.64f, .61f, .57f);
+        Style.SetDisabled(Brush);
         Button.SetStyle(Style);
-        CastChecked<UTextBlock>(Button.GetContent())->SetColorAndOpacity(bSelected ? Ink : Cream);
+        // Keep the control's accessible label. Its visible characters are built into the surface.
+        CastChecked<UTextBlock>(Button.GetContent())->SetRenderOpacity(0.0f);
     }
 }
 
@@ -334,20 +353,36 @@ void UPereulkiWidget::BuildEmployment()
     EmploymentClear = Button(TEXT("Очистить"), TEXT("ClearSignature"), {{944, 776}, {86, 29}}, 16,
         Ink, FColor(116, 95, 67, 25));
 
-    UImage* SavePanel = Image({{1119, 616}, {270, 195}}, nullptr, FLinearColor::White);
-    SavePanel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(42, 24, 15, 247)), 12,
-        FLinearColor(FColor(227, 181, 124, 92)), 1));
-    Text(TEXT("Слот сохранения"), {{1137, 632}, {235, 27}}, 19, Cream, true);
+    const auto DeskControl = [&Button](const FString& Label, const FName Action, const FMenuRect Area,
+        const TCHAR* TextureName)
+    {
+        UPereulkiCommandButton* Control = Button(Label, Action, Area, 17, Cream, FColor(68, 43, 26));
+        if (UTexture2D* Surface = LoadDeskImage(TextureName))
+        {
+            StyleDeskControl(*Control, *Surface);
+        }
+        Control->SetCursor(EMouseCursor::Hand);
+        return Control;
+    };
+
     EmploymentSlots.Reset();
+    EmploymentOccupiedMarks.Reset();
+    UTexture2D* Occupied = LoadDeskImage(TEXT("EmploymentDeskOccupied.png"));
     for (int32 Index = 0; Index < APereulkiController::SlotCount; ++Index)
     {
         const FString Number = FString::FromInt(Index + 1);
-        EmploymentSlots.Add(Button(Number, FName(*(TEXT("Slot") + Number)),
-            {{1137.0 + 80.0 * Index, 663}, {74, 39}}, 19, Cream, UnselectedSlot));
+        const FVector2D Position = DeskSlotPosition(Index);
+        EmploymentSlots.Add(DeskControl(TEXT("Слот ") + Number, FName(*(TEXT("Slot") + Number)),
+            {Position, DeskSlotSize}, *FString::Printf(TEXT("EmploymentDeskSlot%d.png"), Index + 1)));
+        UImage* Mark = Image({Position + FVector2D(57, 8), {18, 18}}, Occupied, FLinearColor::White);
+        CastChecked<UCanvasPanelSlot>(Mark->Slot)->SetZOrder(2);
+        EmploymentOccupiedMarks.Add(Mark);
     }
-    EmploymentSlotStatus = Text(TEXT(""), {{1137, 709}, {233, 22}}, 15, Cream);
-    EmploymentSign = Button(TEXT("Подписать и начать смену"), TEXT("Sign"), {{1137, 743}, {233, 48}},
-        17, Ink, Amber);
+    EmploymentSelectionPin = Image({DeskPinPosition(0), DeskPinSize},
+        LoadDeskImage(TEXT("EmploymentDeskPin.png")), FLinearColor::White);
+    CastChecked<UCanvasPanelSlot>(EmploymentSelectionPin->Slot)->SetZOrder(2);
+    EmploymentSign = DeskControl(TEXT("Подписать и начать смену"), TEXT("Sign"), {{1119, 731}, {270, 61}},
+        TEXT("EmploymentDeskSwitch.png"));
     EmploymentNotice = Text(TEXT(""), {{1137, 818}, {253, 56}}, 15, Cream);
     EmploymentNotice->SetAutoWrapText(true);
 
@@ -374,11 +409,23 @@ void UPereulkiWidget::UpdateEmploymentSlots()
     for (int32 Index = 0; Index < EmploymentSlots.Num(); ++Index)
     {
         const FPereulkiSaveCard Card = Controller->GetSaveCard(Index);
-        EmploymentSlots[Index]->SetToolTipText(FText::FromString(Card.bOccupied ? TEXT("Занят") : TEXT("Свободен")));
-        StyleSlot(*EmploymentSlots[Index], Index == SelectedSlot);
+        EmploymentOccupiedMarks[Index]->SetVisibility(Card.bOccupied ?
+            ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+        FString Label = FString::Printf(TEXT("Слот %d, %s"), Index + 1,
+            Card.bOccupied ? TEXT("занят") : TEXT("свободен"));
+        if (Index == SelectedSlot)
+        {
+            Label.Append(TEXT(", выбран"));
+        }
+        CastChecked<UTextBlock>(EmploymentSlots[Index]->GetContent())->SetText(FText::FromString(Label));
     }
-    EmploymentSlotStatus->SetText(FText::FromString(SelectedSlot == INDEX_NONE ? TEXT("Выберите слот") :
-        Controller->GetSaveCard(SelectedSlot).bOccupied ? TEXT("Слот будет заменён") : TEXT("Свободный слот")));
+    const bool bSelected = EmploymentSlots.IsValidIndex(SelectedSlot);
+    EmploymentSelectionPin->SetVisibility(bSelected ?
+        ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+    if (bSelected)
+    {
+        CastChecked<UCanvasPanelSlot>(EmploymentSelectionPin->Slot)->SetPosition(DeskPinPosition(SelectedSlot));
+    }
     Notice = EmploymentNotice;
 }
 

@@ -167,13 +167,16 @@ private:
     TObjectPtr<UPereulkiCommandButton> EmploymentClear;
 
     UPROPERTY()
-    TObjectPtr<UTextBlock> EmploymentSlotStatus;
+    TObjectPtr<UImage> EmploymentSelectionPin;
 
     UPROPERTY()
     TObjectPtr<UTextBlock> EmploymentNotice;
 
     UPROPERTY()
     TArray<TObjectPtr<UPereulkiCommandButton>> EmploymentSlots;
+
+    UPROPERTY()
+    TArray<TObjectPtr<UImage>> EmploymentOccupiedMarks;
 
     UPROPERTY()
     TObjectPtr<UComboBoxString> ResolutionCombo;

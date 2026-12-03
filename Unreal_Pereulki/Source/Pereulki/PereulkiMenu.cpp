@@ -479,8 +479,9 @@ void UPereulkiWidget::BuildMenu()
         EmploymentClear = nullptr;
         EmploymentSign = nullptr;
         EmploymentNotice = nullptr;
-        EmploymentSlotStatus = nullptr;
+        EmploymentSelectionPin = nullptr;
         EmploymentSlots.Reset();
+        EmploymentOccupiedMarks.Reset();
         Signature = nullptr;
         PreviewPointer.Reset();
     }
