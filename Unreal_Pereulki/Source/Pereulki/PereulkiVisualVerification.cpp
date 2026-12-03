@@ -106,6 +106,8 @@ void APereulkiController::BeginVisualVerification()
         const FString FontDirectory = FPaths::ProjectContentDir() / TEXT("Pereulki/Data/Menu");
         if (!Interface || !FPaths::FileExists(FontDirectory / TEXT("Caveat-Bold.ttf")) ||
             !FPaths::FileExists(FontDirectory / TEXT("PTSans.ttf")) ||
+            !FPaths::FileExists(FontDirectory / TEXT("PTSerif-Regular.ttf")) ||
+            !FPaths::FileExists(FontDirectory / TEXT("PTSerif-Bold.ttf")) ||
             !FPaths::FileExists(FontDirectory / TEXT("EmploymentDesk.png")) ||
             !LoadObject<UTexture2D>(nullptr, TEXT("/Game/Pereulki/Gameplay/T_WinterMenu.T_WinterMenu")))
         {

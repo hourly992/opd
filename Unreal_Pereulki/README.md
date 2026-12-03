@@ -100,6 +100,8 @@ python .\Scripts\unreal\street_snow_profile.py .\Transfer .\Transfer\StreetSnow
 
 Номера слотов выжжены на дереве. Крестик отмечает занятый слот, латунная кнопка под номером отмечает выбранный. Подписанное заявление отправляется нажатием на латунную клавишу. Команда `python .\Scripts\export\prepare_employment_slots.py .\Content\Pereulki\Data\Menu` готовит прозрачные слои гравировки, меток и клавиши по исходной текстуре стола.
 
+Заявление лежит на 3D-модели листа A4 `SM_EmploymentPaper`. Экран подписания рисует треугольники модели с фактурой бумаги и тенью от рельефа кромки. Печатный текст набран PT Serif, подпись рисуется игроком. Исходный OBJ и фактура находятся в `Art/EmploymentPaper`. Для повторного импорта запустите `Scripts/unreal/import_employment_paper.py` из меню Python в Unreal Editor. [Авторы и лицензии листа и фактуры](Content/Pereulki/Data/Menu/EmploymentPaper-Credits.txt).
+
 Подготовьте или обновите игровые ассеты меню перед упаковкой.
 
 ```powershell

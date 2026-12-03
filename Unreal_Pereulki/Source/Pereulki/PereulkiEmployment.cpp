@@ -1,6 +1,7 @@
 #include "PereulkiWidget.h"
 
 #include "PereulkiController.h"
+#include "PereulkiEmploymentPaper.h"
 #include "PereulkiMenuLayout.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -26,7 +27,7 @@ namespace
     const FLinearColor Ink = FColor(23, 18, 12);
     const FLinearColor Rule = FColor(103, 85, 65, 110);
     const FLinearColor Cream = FColor(244, 208, 155);
-    const FLinearColor SignatureInk = FColor(34, 54, 91);
+    const FLinearColor SignatureInk = FColor(31, 45, 70);
     const FVector2D DeskSlotSize(86, 62);
     const FVector2D DeskPinSize(16, 16);
 
@@ -104,19 +105,18 @@ public:
     void DrawVerificationStroke()
     {
         Clear();
-        BeginStroke({.09f, .88f});
-        for (const FVector2f& Point : TArray<FVector2f>{{.15f, .70f}, {.21f, .19f}, {.26f, .16f},
-                 {.23f, .53f}, {.17f, .85f}, {.25f, .61f}, {.32f, .40f}, {.32f, .59f},
-                 {.28f, .70f}, {.34f, .73f}, {.40f, .50f}, {.37f, .72f}, {.42f, .70f},
-                 {.48f, .48f}, {.47f, .64f}, {.53f, .71f}, {.61f, .48f}, {.58f, .72f},
-                 {.67f, .58f}, {.73f, .52f}, {.70f, .65f}, {.81f, .56f}})
+        BeginStroke({.18f, .76f});
+        for (const FVector2f& Point : TArray<FVector2f>{{.23f, .62f}, {.26f, .44f}, {.31f, .28f}, {.35f, .26f},
+                 {.35f, .38f}, {.31f, .58f}, {.27f, .72f}, {.36f, .51f}, {.40f, .46f}, {.41f, .52f},
+                 {.37f, .67f}, {.39f, .72f}, {.43f, .68f}, {.48f, .49f}, {.49f, .53f}, {.46f, .67f},
+                 {.50f, .70f}, {.56f, .55f}, {.60f, .52f}, {.58f, .65f}, {.62f, .67f}, {.69f, .59f}})
         {
             ExtendStroke(Point);
         }
-        BeginStroke({.32f, .91f});
-        ExtendStroke({.47f, .87f});
-        ExtendStroke({.66f, .82f});
-        ExtendStroke({.87f, .75f});
+        BeginStroke({.43f, .82f});
+        ExtendStroke({.55f, .81f});
+        ExtendStroke({.72f, .76f});
+        ExtendStroke({.87f, .69f});
         Draft->bWriting = false;
     }
 
@@ -185,7 +185,7 @@ public:
             }
             Line.Add(Stroke.Last() * Extent);
             FSlateDrawElement::MakeLines(Draw, Layer, Geometry.ToPaintGeometry(), Line,
-                ESlateDrawEffect::None, SignatureInk * Style.GetColorAndOpacityTint(), true, 2.15f);
+                ESlateDrawEffect::None, SignatureInk * Style.GetColorAndOpacityTint(), true, 1.75f);
         }
         return Layer;
     }
@@ -318,19 +318,29 @@ void UPereulkiWidget::BuildEmployment()
         Put(Canvas, Control, Area.Position, Area.Size);
         return Control;
     };
+    const FString FontPath = FPaths::ProjectContentDir() / TEXT("Pereulki/Data/Menu");
+    const auto DocumentText = [&Text, &FontPath](const FString& Value, const FMenuRect Area, const float Size,
+        const bool bBold = false, const bool bCentered = false)
+    {
+        UTextBlock* Label = Text(Value, Area, Size, Ink, bBold, bCentered);
+        Label->SetFont(FSlateFontInfo(FontPath / (bBold ? TEXT("PTSerif-Bold.ttf") : TEXT("PTSerif-Regular.ttf")),
+            Size * .75f));
+        return Label;
+    };
 
-    Image({{496, 34}, {621, 853}}, LoadDeskImage(TEXT("EmploymentPaperShadow.png")), FLinearColor::White);
-    Image({{518, 51}, {564, 798}}, LoadDeskImage(TEXT("EmploymentPaper.png")), FLinearColor::White);
+    UPereulkiEmploymentPaper* Paper = WidgetTree->ConstructWidget<UPereulkiEmploymentPaper>();
+    Paper->SetVisibility(ESlateVisibility::HitTestInvisible);
+    Put(Canvas, Paper, {518, 51}, {564, 798}, -1);
     Button(TEXT("‹   Назад     Esc"), TEXT("Back"), {{33, 33}, {163, 45}}, 18, Cream, FColor(39, 24, 13, 239));
 
-    Text(TEXT("УЧАСТОК БЛАГОУСТРОЙСТВА"), {{570, 97}, {460, 28}}, 17, Ink, true);
-    Text(TEXT("Ханты-Мансийск, ул. Дунина-Горкавича"), {{570, 127}, {460, 29}}, 18, Ink);
+    DocumentText(TEXT("УЧАСТОК БЛАГОУСТРОЙСТВА"), {{570, 97}, {460, 28}}, 16, true);
+    DocumentText(TEXT("Ханты-Мансийск, ул. Дунина-Горкавича"), {{570, 127}, {460, 29}}, 18);
     Image({{570, 174}, {460, 1}}, nullptr, Rule);
-    Text(TEXT("Заявление"), {{570, 202}, {460, 62}}, 48, Ink, true, true);
-    Text(TEXT("о приёме на подработку"), {{570, 264}, {460, 37}}, 25, Ink, false, true);
-    Text(TEXT("Прошу принять меня на подработку по уборке\nрайона на улице Дунина-Горкавича."),
-        {{570, 328}, {460, 70}}, 21.5f, Ink);
-    Text(TEXT("Условия подработки"), {{570, 431}, {460, 30}}, 20.5f, Ink, true);
+    DocumentText(TEXT("ЗАЯВЛЕНИЕ"), {{570, 213}, {460, 52}}, 37, true, true);
+    DocumentText(TEXT("о приёме на подработку"), {{570, 264}, {460, 37}}, 23, false, true);
+    DocumentText(TEXT("Прошу принять меня на подработку по уборке\nрайона на улице Дунина-Горкавича."),
+        {{570, 328}, {460, 70}}, 21);
+    DocumentText(TEXT("Условия подработки"), {{570, 431}, {460, 30}}, 20, true);
     const TCHAR* Conditions[] = { TEXT("Убирать дворы и прилегающую территорию."),
         TEXT("Получать оплату за выполненные смены."), TEXT("Бережно обращаться с выданным инвентарём.") };
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Conditions); ++Index)
@@ -339,12 +349,12 @@ void UPereulkiWidget::BuildEmployment()
         UImage* CheckBox = Image({{570, Y + 5}, {14, 14}}, nullptr, FLinearColor::White);
         CheckBox->SetBrush(FSlateRoundedBoxBrush(FLinearColor::Transparent, 0, Rule, 1));
         Text(TEXT("✓"), {{571, Y + 1}, {15, 22}}, 14, Ink, true, true);
-        Text(Conditions[Index], {{598, Y}, {438, 29}}, 19, Ink);
+        DocumentText(Conditions[Index], {{598, Y}, {438, 29}}, 18.5f);
     }
     Image({{570, 592}, {460, 1}}, nullptr, Rule);
-    Text(FString::Printf(TEXT("Дата   %s"), *FDateTime::Now().ToString(TEXT("%d.%m.%Y"))),
-        {{570, 613}, {460, 30}}, 19, Ink);
-    Text(TEXT("Подпись:"), {{570, 740}, {96, 27}}, 20.5f, Ink, true);
+    DocumentText(FString::Printf(TEXT("Дата   %s"), *FDateTime::Now().ToString(TEXT("%d.%m.%Y"))),
+        {{570, 613}, {460, 30}}, 19);
+    DocumentText(TEXT("Подпись"), {{570, 740}, {96, 27}}, 19, true);
     Image({{668, 761}, {362, 1}}, nullptr, Rule);
     Signature = WidgetTree->ConstructWidget<UPereulkiSignaturePad>();
     Signature->SetClipping(EWidgetClipping::ClipToBounds);

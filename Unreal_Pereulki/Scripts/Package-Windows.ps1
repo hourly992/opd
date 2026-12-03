@@ -58,6 +58,11 @@ try {
     if (-not (Test-Path -LiteralPath $player -PathType Leaf)) {
         throw "Packaging did not produce $player"
     }
+    $licenses = Join-Path (Split-Path -Parent $player) 'Licenses'
+    New-Item -ItemType Directory -Path $licenses -Force | Out-Null
+    foreach ($notice in 'Caveat-OFL.txt', 'PTSans-OFL.txt', 'PTSerif-OFL.txt', 'EmploymentPaper-Credits.txt') {
+        Copy-Item -LiteralPath (Join-Path $projectRoot "Content\Pereulki\Data\Menu\$notice") -Destination $licenses -Force
+    }
     Write-Output "Packaged Windows game: $player"
 }
 finally {
