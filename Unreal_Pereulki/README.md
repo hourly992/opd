@@ -174,3 +174,15 @@ python .\Scripts\unreal\house5_curb_reveal_geometry.py .\Transfer
 .\Run-Editor.ps1 -Mode House5CurbReveal
 .\Run-Editor.ps1 -Mode VerifyHouse5CurbReveal
 ```
+
+### Стыки снега на всей карте Street
+
+Снег ложится на бордюр прерывистой грядой и уходит под снег на газоне и дорожке. Подножия исходных сканов Snow Pile и Snow Embankment повторяют рельеф, а их материал у основания совпадает с соседним покрытием. Существующие цвета и фактура покрытий `snow_01` и `snow_02` сохранены.
+
+Выполняйте после подготовки сканов и проверки стыков во дворе дома №5. При применении обновляются снежные меши на сохранённой карте Street.
+
+```powershell
+python .\Scripts\unreal\street_snow_contacts_geometry.py .\Transfer
+.\Run-Editor.ps1 -Mode StreetSnowContacts
+.\Run-Editor.ps1 -Mode VerifyStreetSnowContacts
+```

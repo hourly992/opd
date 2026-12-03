@@ -133,7 +133,7 @@ def station(survey, x, y, z, nx, ny):
     return None
 
 
-def find_stations(survey):
+def find_stations(survey, sample=station):
     sampled = {}
     for a, b in sorted(survey.curb_lines):
         length = dist(a[:2], b[:2])
@@ -146,7 +146,7 @@ def find_stations(survey):
             if key in sampled:
                 continue
             for side in (-1, 1):
-                result = station(survey, x, y, z, -dy * side, dx * side)
+                result = sample(survey, x, y, z, -dy * side, dx * side)
                 if result:
                     sampled[key] = (*result, length / count)
                     break
