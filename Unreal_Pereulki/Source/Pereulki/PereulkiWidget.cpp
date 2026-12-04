@@ -200,8 +200,9 @@ void UPereulkiWidget::UpdateHud(const float DeltaSeconds)
         Objective->SetText(FText::FromString(Controller->IsComplete() ?
             TEXT("Остановка убрана") : TEXT("Убрать у остановки")));
         ObjectiveDetail->SetText(FText::FromString(FString::Printf(TEXT("Собрано %d из %d"), Collected, Count)));
-        Tools->SetText(FText::FromString(FString::Printf(TEXT("Пакет    •    %d / %d   [%s]"),
-            Controller->GetBagItems(), APereulkiController::BagCapacity, TEXT("E"))));
+        const FText LocalTool = Controller->GetSnowTrialToolText();
+        Tools->SetText(LocalTool.IsEmpty() ? FText::FromString(FString::Printf(TEXT("Пакет    •    %d / %d   [%s]"),
+            Controller->GetBagItems(), APereulkiController::BagCapacity, TEXT("E"))) : LocalTool);
         Prompt->SetText(Controller->GetPickupPrompt());
     }
 }

@@ -2,6 +2,7 @@
 #include "PereulkiCharacter.h"
 #include "PereulkiEnvironment.h"
 #include "PereulkiSessionSave.h"
+#include "PereulkiSnowTrial.h"
 #include "PereulkiWidget.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -106,6 +107,10 @@ void APereulkiController::BeginPlay()
     {
         GetWorldTimerManager().SetTimerForNextTick(this, &APereulkiController::BeginVisualVerification);
     }
+    else if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiSnowTrial")))
+    {
+        GetWorldTimerManager().SetTimerForNextTick(this, &APereulkiController::EnterSnowTrial);
+    }
     else if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiSkipMenu")))
     {
         GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,
@@ -146,6 +151,7 @@ void APereulkiController::PlayerTick(const float DeltaSeconds)
     if (Page == EPereulkiPage::Gameplay)
     {
         UpdateMovement();
+        UpdateSnowTrial(DeltaSeconds);
         SetAimedItem(bComplete ? INDEX_NONE : TraceLitter(PickupReach));
         if (WasInputKeyJustPressed(EKeys::E))
         {
@@ -162,6 +168,61 @@ void APereulkiController::PlayerTick(const float DeltaSeconds)
         if (SaveSession() && bSaveThenMain)
         {
             SetPage(EPereulkiPage::Main);
+        }
+    }
+}
+
+bool APereulkiController::EnsureSnowTrial()
+{
+    if (!bSnowTrialAttempted && CurrentLevel(this) == TEXT("Street"))
+    {
+        bSnowTrialAttempted = true;
+        FActorSpawnParameters SpawnInfo;
+        SpawnInfo.Owner = this;
+        SpawnInfo.ObjectFlags = RF_Transient;
+        SnowTrial = GetWorld()->SpawnActor<APereulkiSnowTrial>(
+            APereulkiSnowTrial::StaticClass(), APereulkiSnowTrial::Approach(), FRotator::ZeroRotator, SpawnInfo);
+        if (SnowTrial && !SnowTrial->Initialize())
+        {
+            SnowTrial->Destroy();
+            SnowTrial = nullptr;
+        }
+    }
+    return IsValid(SnowTrial);
+}
+
+void APereulkiController::EnterSnowTrial()
+{
+    StartSession(INDEX_NONE, nullptr);
+    if (APereulkiCharacter* StreetPawn = Cast<APereulkiCharacter>(GetPawn());
+        StreetPawn && EnsureSnowTrial() && SnowTrial->SetStandingPose(*StreetPawn, FVector2D(APereulkiSnowTrial::Approach())))
+    {
+        const FRotator TowardEntrance(-35, -90, 0);
+        StreetPawn->SetActorRotation(FRotator(0, TowardEntrance.Yaw, 0));
+        StreetPawn->ResetViewMotion();
+        SetControlRotation(TowardEntrance);
+        UE_LOG(LogTemp, Display, TEXT("Проба расчистки: вход у крыльца дома №5, кусков %d."), SnowTrial->Remaining());
+    }
+}
+
+void APereulkiController::UpdateSnowTrial(float DeltaSeconds)
+{
+    const APawn* StreetPawn = GetPawn();
+    const bool bNear = StreetPawn && APereulkiSnowTrial::IsNear(StreetPawn->GetActorLocation());
+    if ((bNear && EnsureSnowTrial()) || SnowTrial)
+    {
+        FVector Eye;
+        FRotator View;
+        GetPlayerViewPoint(Eye, View);
+        SnowTrial->Advance(DeltaSeconds, Eye, View, bNear);
+        if (bNear)
+        {
+            const bool bLeft = WasInputKeyJustPressed(EKeys::LeftMouseButton);
+            const bool bRight = WasInputKeyJustPressed(EKeys::RightMouseButton);
+            if (bLeft != bRight)
+            {
+                SnowTrial->Sweep(Eye, View, bLeft ? -1 : 1);
+            }
         }
     }
 }
@@ -546,9 +607,25 @@ FText APereulkiController::GetPickupPrompt() const
     {
         return FText::FromString(FString::Printf(TEXT("[E]  Подобрать: %s"), *Litter[AimedItem].Title));
     }
+    if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()) &&
+        SnowTrial->Remaining() > 0)
+    {
+        return FText::FromString(TEXT("Встаньте вдоль дорожки и наведитесь на снег. ЛКМ ←   → ПКМ"));
+    }
     if (BagItems == BagCapacity && !bDroppingBag && FullAge > 0.55f)
     {
         return FText::FromString(TEXT("Отойдите на свободное место"));
+    }
+    return FText::GetEmpty();
+}
+
+FText APereulkiController::GetSnowTrialToolText() const
+{
+    if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()))
+    {
+        return SnowTrial->Remaining() > 0
+            ? FText::Format(FText::FromString(TEXT("Лопата    •    Осталось {0}")), SnowTrial->Remaining())
+            : FText::FromString(TEXT("Рыхлый снег убран"));
     }
     return FText::GetEmpty();
 }
@@ -751,6 +828,10 @@ void APereulkiController::SetPage(const EPereulkiPage NewPage)
     else
     {
         SetAimedItem(INDEX_NONE);
+        if (SnowTrial)
+        {
+            SnowTrial->HideTool();
+        }
         if (APereulkiCharacter* StreetPawn = Cast<APereulkiCharacter>(GetPawn()))
         {
             StreetPawn->GetCharacterMovement()->StopMovementImmediately();

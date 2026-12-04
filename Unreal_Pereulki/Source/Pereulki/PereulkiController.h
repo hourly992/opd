@@ -6,6 +6,7 @@
 
 class APereulkiCharacter;
 class APereulkiEnvironment;
+class APereulkiSnowTrial;
 class AStaticMeshActor;
 class UAudioComponent;
 class UPereulkiSessionSave;
@@ -51,6 +52,7 @@ public:
     int32 GetReward() const { return Reward; }
     bool IsComplete() const { return bComplete; }
     FText GetPickupPrompt() const;
+    FText GetSnowTrialToolText() const;
     FText GetNotice() const { return Notice; }
     float GetHour() const;
     float GetMusicVolume() const { return MusicVolume; }
@@ -105,6 +107,9 @@ private:
     TObjectPtr<AStaticMeshActor> HeldBag;
 
     UPROPERTY()
+    TObjectPtr<APereulkiSnowTrial> SnowTrial;
+
+    UPROPERTY()
     TArray<TObjectPtr<AStaticMeshActor>> PlacedBagActors;
 
     TArray<FLitter> Litter;
@@ -139,6 +144,7 @@ private:
     bool bSaveRequested = false;
     bool bSaveThenMain = false;
     bool bHaveArrival = false;
+    bool bSnowTrialAttempted = false;
 
     struct FVisualShot
     {
@@ -168,6 +174,7 @@ private:
     float VisualSample = 3;
     int32 VisualIndex = INDEX_NONE;
     bool bVerifyMenu = false;
+    bool bVerifySnowTrial = false;
 
     void GatherLitter();
     int32 TraceLitter(float Reach) const;
@@ -176,6 +183,9 @@ private:
     void TickShift(float DeltaSeconds);
     UStaticMesh* GetBagMesh(int32 Contents) const;
     void UpdateMovement();
+    void EnterSnowTrial();
+    bool EnsureSnowTrial();
+    void UpdateSnowTrial(float DeltaSeconds);
     void UpdateBagPose();
     bool TryGetDropTransform(FTransform& Site) const;
     AStaticMeshActor* SpawnBag(const FTransform& Transform, bool bFull);

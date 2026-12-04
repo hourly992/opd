@@ -2,6 +2,7 @@
 #include "PereulkiCharacter.h"
 #include "PereulkiEnvironment.h"
 #include "PereulkiSessionSave.h"
+#include "PereulkiSnowTrial.h"
 #include "PereulkiWidget.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -99,6 +100,23 @@ void APereulkiController::BeginVisualVerification()
     StreetPawn->GetCharacterMovement()->DisableMovement();
     const FVector Start = Arrival.GetLocation();
     const FRotator StartView = Arrival.Rotator();
+    bVerifySnowTrial = FParse::Param(FCommandLine::Get(), TEXT("PereulkiSnowTrialQA"));
+    if (bVerifySnowTrial)
+    {
+        if (!EnsureSnowTrial() || SnowTrial->Remaining() != 6)
+        {
+            FinishVisualVerification(false);
+            return;
+        }
+        const FVector Camera(1300, 1230, 168);
+        const FRotator View(-32, -90, 0);
+        VisualShots = {
+            {TEXT("01_before"), Camera, View, 13.f},
+            {TEXT("02_after"), Camera, View, 13.f},
+        };
+        NextVisualShot();
+        return;
+    }
     bVerifyMenu = FParse::Param(FCommandLine::Get(), TEXT("PereulkiMenuQA"));
     if (bVerifyMenu)
     {
@@ -326,6 +344,17 @@ void APereulkiController::NextVisualShot()
         return;
     }
     const FVisualShot& Shot = VisualShots[VisualIndex];
+#if !UE_BUILD_SHIPPING
+    if (bVerifySnowTrial && VisualIndex == 1)
+    {
+        if (!SnowTrial->VerifySweeps())
+        {
+            FinishVisualVerification(false);
+            return;
+        }
+        UE_LOG(LogTemp, Display, TEXT("PEREULKI_SNOW_TRIAL_QA PASS left=3 right=3 remaining=0"));
+    }
+#endif
     if (!bVerifyMenu || VisualIndex == 0)
     {
         SetPage(Shot.bMainMenu ? EPereulkiPage::Main : EPereulkiPage::Gameplay);
