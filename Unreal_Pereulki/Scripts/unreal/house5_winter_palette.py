@@ -40,8 +40,8 @@ class Wall:
     profile: str
 
 
-def variant_path(source):
-    return f"{ROOT}/Instances/MI_Cool_{source.get_name()[3:]}"
+def variant_path(source, *, root=ROOT):
+    return f"{root}/Instances/MI_Cool_{source.get_name()[3:]}"
 
 
 def find_walls(context, manifest):
@@ -97,8 +97,8 @@ def find_walls(context, manifest):
     return walls
 
 
-def import_color(context, path, checksum):
-    folder = ROOT + "/Textures"
+def import_color(context, path, checksum, *, root=ROOT):
+    folder = root + "/Textures"
     asset_path = f"{folder}/{path.stem}"
     if digest(path) != checksum:
         raise RuntimeError(f"Invalid palette texture file {path}")
@@ -133,8 +133,8 @@ def finish(source, name, chroma):
     return unreal.LinearColor(*keep_chroma((r, g, b), chroma), alpha)
 
 
-def bind_variant(context, source, texture, profile, chroma):
-    target = variant_path(source)
+def bind_variant(context, source, texture, profile, chroma, *, root=ROOT):
+    target = variant_path(source, root=root)
     instance = (context.assets.load_asset(target) if context.assets.does_asset_exist(target)
                 else context.assets.duplicate_asset(material_path(source), target))
     if not isinstance(instance, unreal.MaterialInstanceConstant):
