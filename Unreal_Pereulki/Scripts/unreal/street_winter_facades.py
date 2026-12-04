@@ -166,9 +166,11 @@ def main():
     if os.environ.get("PEREULKI_STREET_FACADE_VERIFY") == "1":
         report = read_json(applied)
         verify(context, report)
+        report["status"] = "verified"
         emit(folder / "Verified.json", report)
     else:
         report = apply(context)
+        report["status"] = "applied"
         emit(applied, report)
     unreal.log(f"PEREULKI_STREET_FACADES PASS groups={len(report['houses'])} "
                f"updated={len(report['wall_slots'])} reference={len(report['reference_slots'])}")
