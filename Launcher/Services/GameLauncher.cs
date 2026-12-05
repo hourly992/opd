@@ -10,12 +10,24 @@ public sealed record GameLaunchResult(bool Success, string? Error = null);
 
 public sealed class GameLauncher
 {
+    private const string UnrealPlayerName = "Pereulki.exe";
     private const string PlayerName = "DuninaGorkavicha.exe";
     private const string BuildName = "StreetWindowsHDRPAutumnMenu";
 
     public string? DiscoverGamePath()
     {
         var launcherDirectory = AppContext.BaseDirectory;
+        foreach (var candidate in new[]
+        {
+            Path.Combine(launcherDirectory, "Game", UnrealPlayerName),
+            Path.Combine(launcherDirectory, "Game", "Windows", UnrealPlayerName),
+            Path.Combine(launcherDirectory, UnrealPlayerName)
+        })
+        {
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
         var bundled = Path.Combine(launcherDirectory, "Game", PlayerName);
         if (File.Exists(bundled))
             return bundled;
