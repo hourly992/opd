@@ -201,7 +201,7 @@ void APereulkiController::EnterSnowTrial()
         StreetPawn->SetActorRotation(FRotator(0, TowardEntrance.Yaw, 0));
         StreetPawn->ResetViewMotion();
         SetControlRotation(TowardEntrance);
-        UE_LOG(LogTemp, Display, TEXT("Проба расчистки: вход у крыльца дома №5, кусков %d."), SnowTrial->Remaining());
+        UE_LOG(LogTemp, Display, TEXT("Проба расчистки: вход у крыльца дома №5, непрерывный слой Snow 004."));
     }
 }
 
@@ -214,16 +214,10 @@ void APereulkiController::UpdateSnowTrial(float DeltaSeconds)
         FVector Eye;
         FRotator View;
         GetPlayerViewPoint(Eye, View);
-        SnowTrial->Advance(DeltaSeconds, Eye, View, bNear);
-        if (bNear)
-        {
-            const bool bLeft = WasInputKeyJustPressed(EKeys::LeftMouseButton);
-            const bool bRight = WasInputKeyJustPressed(EKeys::RightMouseButton);
-            if (bLeft != bRight)
-            {
-                SnowTrial->Sweep(Eye, View, bLeft ? -1 : 1);
-            }
-        }
+        const bool bLeft = bNear && IsInputKeyDown(EKeys::LeftMouseButton);
+        const bool bRight = bNear && IsInputKeyDown(EKeys::RightMouseButton);
+        const int32 Side = bLeft != bRight ? (bLeft ? -1 : 1) : 0;
+        SnowTrial->Advance(DeltaSeconds, Eye, View, Side);
     }
 }
 
@@ -608,9 +602,9 @@ FText APereulkiController::GetPickupPrompt() const
         return FText::FromString(FString::Printf(TEXT("[E]  Подобрать: %s"), *Litter[AimedItem].Title));
     }
     if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()) &&
-        SnowTrial->Remaining() > 0)
+        SnowTrial->HasLooseSnow())
     {
-        return FText::FromString(TEXT("Встаньте вдоль дорожки и наведитесь на снег. ЛКМ ←   → ПКМ"));
+        return FText::FromString(TEXT("Удерживайте кнопку мыши и ведите лопатой по снегу"));
     }
     if (BagItems == BagCapacity && !bDroppingBag && FullAge > 0.55f)
     {
@@ -623,8 +617,8 @@ FText APereulkiController::GetSnowTrialToolText() const
 {
     if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()))
     {
-        return SnowTrial->Remaining() > 0
-            ? FText::Format(FText::FromString(TEXT("Лопата    •    Осталось {0}")), SnowTrial->Remaining())
+        return SnowTrial->HasLooseSnow()
+            ? FText::FromString(TEXT("Лопата    •    ЛКМ ←    → ПКМ"))
             : FText::FromString(TEXT("Рыхлый снег убран"));
     }
     return FText::GetEmpty();

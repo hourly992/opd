@@ -103,16 +103,17 @@ void APereulkiController::BeginVisualVerification()
     bVerifySnowTrial = FParse::Param(FCommandLine::Get(), TEXT("PereulkiSnowTrialQA"));
     if (bVerifySnowTrial)
     {
-        if (!EnsureSnowTrial() || SnowTrial->Remaining() != 6)
+        if (!EnsureSnowTrial() || !SnowTrial->HasLooseSnow())
         {
             FinishVisualVerification(false);
             return;
         }
-        const FVector Camera(1300, 1230, 168);
+        const FVector Camera(1300, 1216, 148);
         const FRotator View(-32, -90, 0);
         VisualShots = {
             {TEXT("01_before"), Camera, View, 13.f},
-            {TEXT("02_after"), Camera, View, 13.f},
+            {TEXT("02_during"), Camera, View, 13.f},
+            {TEXT("03_after"), Camera, View, 13.f},
         };
         NextVisualShot();
         return;
@@ -345,14 +346,10 @@ void APereulkiController::NextVisualShot()
     }
     const FVisualShot& Shot = VisualShots[VisualIndex];
 #if !UE_BUILD_SHIPPING
-    if (bVerifySnowTrial && VisualIndex == 1)
+    if (bVerifySnowTrial && VisualIndex == 2 && !SnowTrial->VerifyCompletion())
     {
-        if (!SnowTrial->VerifySweeps())
-        {
-            FinishVisualVerification(false);
-            return;
-        }
-        UE_LOG(LogTemp, Display, TEXT("PEREULKI_SNOW_TRIAL_QA PASS left=3 right=3 remaining=0"));
+        FinishVisualVerification(false);
+        return;
     }
 #endif
     if (!bVerifyMenu || VisualIndex == 0)
@@ -499,6 +496,20 @@ void APereulkiController::TickVisualVerification()
         UE_LOG(LogTemp, Display, TEXT("PEREULKI_VISUAL_QA supplied surface textures fully resident for %s"),
             *VisualShots[VisualIndex].Name);
     }
+#if !UE_BUILD_SHIPPING
+    if (bVerifySnowTrial && VisualIndex == 1)
+    {
+        FVector Eye;
+        FRotator View;
+        GetPlayerViewPoint(Eye, View);
+        if (!SnowTrial->VerifyStroke(Eye))
+        {
+            FinishVisualVerification(false);
+            return;
+        }
+    }
+#endif
+
     FrameSamples.Sort();
     const double Mean = Average(FrameSamples);
     const int32 P95 = FMath::Clamp(FMath::CeilToInt(FrameSamples.Num() * 0.95) - 1, 0, FrameSamples.Num() - 1);

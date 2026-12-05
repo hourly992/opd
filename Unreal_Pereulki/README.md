@@ -200,3 +200,12 @@ python .\Scripts\unreal\street_snow_contacts_geometry.py .\Transfer
     python .\Scripts\export\prepare_street_facades.py .\Transfer
     .\Run-Editor.ps1 -Mode StreetWinterFacades
     .\Run-Editor.ps1 -Mode VerifyStreetWinterFacades
+
+### Проба непрерывной расчистки у дома №5
+
+Запуск из Windows-сборки через Snow-Trial.cmd переносит игрока к центральному подъезду. Удерживайте ЛКМ или ПКМ и ведите лопатой по рыхлому слою. Куча растёт на выбранной стороне, а под лопатой открывается исходный наст. Состояние пробы хранится до выхода из игры.
+
+Отдельный материал использует карты Color, NormalDX и Roughness из ambientCG Snow 004. Исходный 8K JPG-архив подаётся в скрипт по полному пути. Выходные карты для пробы имеют размер 2048×2048. Остальные материалы карты не входят в импорт.
+
+    python .\Scripts\export\prepare_snow004.py "C:\путь\к\Snow004_8K-JPG.zip" .\Transfer
+    .\Run-Editor.ps1 -Mode SnowTrialMaterial

@@ -21,36 +21,24 @@ public:
     static bool IsNear(const FVector& Position);
 
     bool Initialize();
-    bool Sweep(const FVector& Eye, const FRotator& View, int32 MouseSide);
-    void Advance(float DeltaSeconds, const FVector& Eye, const FRotator& View, bool bShowTool);
     bool SetStandingPose(APawn& Pawn, const FVector2D& Position) const;
-    int32 Remaining() const;
+    bool HasLooseSnow() const { return RemainingVolume > 1.0; }
+    void Advance(float DeltaSeconds, const FVector& Eye, const FRotator& View, int32 MouseSide);
     void HideTool();
-    bool IsBusy() const { return PendingChunk != INDEX_NONE || StrokeAge < StrokeDuration; }
 
 #if !UE_BUILD_SHIPPING
-    bool VerifySweeps();
+    bool VerifyStroke(const FVector& Eye);
+    bool VerifyCompletion();
 #endif
 
 private:
-    struct FChunk
-    {
-        UStaticMeshComponent* Mesh = nullptr;
-        FVector Foot;
-        FVector Size;
-        FRotator Rotation;
-    };
-
     struct FBank
     {
         UStaticMeshComponent* Mesh = nullptr;
-        FVector Foot;
-        FRotator Rotation;
+        FVector Foot = FVector::ZeroVector;
+        FRotator Rotation = FRotator::ZeroRotator;
         double Volume = 0;
     };
-
-    static constexpr float StrokeDuration = .31f;
-    static constexpr float TransferTime = .14f;
 
     UPROPERTY()
     TObjectPtr<UStaticMesh> SnowMesh;
@@ -59,29 +47,41 @@ private:
     TObjectPtr<UMaterialInterface> SnowMaterial;
 
     UPROPERTY()
+    TObjectPtr<UProceduralMeshComponent> Layer;
+
+    UPROPERTY()
     TObjectPtr<UProceduralMeshComponent> Shovel;
 
     UPROPERTY()
     TObjectPtr<UProceduralMeshComponent> Burst;
 
-    TArray<FChunk> Chunks;
     FBank Banks[2];
-    FVector MeshSize;
-    FVector MeshBase;
-    FVector StrokeFoot = FVector::ZeroVector;
-    FVector TransferDirection = FVector::ZeroVector;
+    FVector MeshSize = FVector::OneVector;
+    FVector MeshBase = FVector::ZeroVector;
+    TArray<float> FloorSamples;
+    TArray<float> Thickness;
+    TArray<float> Uncut;
+    TArray<FVector> Vertices;
+    TArray<FVector> Normals;
+    FVector2D LastContact = FVector2D::ZeroVector;
+    FVector BurstOrigin = FVector::ZeroVector;
     TArray<FVector> FlakePositions;
     TArray<FVector> FlakeVelocities;
-    float StrokeAge = StrokeDuration;
-    int32 PendingChunk = INDEX_NONE;
-    int32 PendingBank = INDEX_NONE;
+    double InitialVolume = 0;
+    double RemainingVolume = 0;
+    float BurstAge = 1.f;
+    float BurstDirection = 1.f;
+    int32 HeldSide = 0;
+    int32 HeldBank = 0;
 
     bool FindFloor(const FVector2D& Site, FVector& Foot, FVector* Normal = nullptr) const;
-    UStaticMeshComponent* AddSnowMesh();
-    void PlaceSnow(UStaticMeshComponent& Component, const FVector& Foot,
-        const FVector& Size, const FRotator& Rotation) const;
-    void Deposit();
+    bool BuildLayer();
+    float GroundAt(const FVector2D& Site) const;
+    bool AimAtLayer(const FVector& Eye, const FRotator& View, FVector& Tip) const;
+    double ClearSweep(const FVector2D& From, const FVector2D& To);
+    void UpdateNormals();
+    void Deposit(int32 Side, double Volume);
     void MakeShovel();
     void MakeBurst();
-    void DrawBurst(const FRotator& View, float Age);
+    void DrawBurst(const FRotator& View);
 };
