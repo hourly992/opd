@@ -17,21 +17,41 @@ namespace
     constexpr double Reach = 403.0;
     constexpr float BurstDuration = .15f;
     constexpr int32 FlakeCount = 14;
-    constexpr double BrushCore = 13.0;
-    constexpr double BrushRadius = 20.0;
+    constexpr double BrushCore = 20.0;
     constexpr double Spacing = 3.0;
+    constexpr double BrushRadius = BrushCore + Spacing;
     constexpr float Burial = 4.8f;
     constexpr int32 Columns = 65;
     constexpr int32 Rows = 85;
     constexpr int32 FloorColumns = 7;
     constexpr int32 FloorRows = 10;
+    constexpr double RimBlend = 7.0;
+    constexpr double OuterInset = 2.4;
 
     // Все координаты относятся только к короткому подходу к центральному крыльцу.
     const FVector2D SurfaceMin(1204, 800);
     const FVector2D SurfaceSize((Columns - 1) * Spacing, (Rows - 1) * Spacing);
     const FVector2D StripCenter = SurfaceMin + SurfaceSize * .5;
-    const FVector2D BankSites[] = {{1147, 943}, {1453, 957}};
-    const FVector BankSize(80, 128, 24);
+    const FVector2D BankSites[] = {{1131, 934}, {1470, 960}};
+    const FVector BankSize[] = {{112, 143, 23}, {121, 155, 22}};
+
+    double DriftOutline(const FVector2D& Point)
+    {
+        const auto Lobe = [&Point](const FVector2D& Center, const FVector2D& Radius)
+        {
+            return (1.0 - ((Point - Center) / Radius).Size()) * FMath::Min(Radius.X, Radius.Y);
+        };
+        const auto Join = [](double A, double B)
+        {
+            constexpr double BlendWidth = 19.0;
+            const double T = FMath::Max(1.0 - FMath::Abs(A - B) / BlendWidth, 0.0);
+            return FMath::Max(A, B) + BlendWidth * .25 * T * T;
+        };
+        const double Body = Join(Lobe({83., 61.}, {65., 59.}), Lobe({100., 123.}, {75., 71.}));
+        const double Edge = Join(Body, Lobe({91., 180.}, {67., 65.}));
+        return Edge + 5.2 * FMath::PerlinNoise2D(Point / 26.0 + FVector2D(6.7, -4.1))
+            + 2.6 * FMath::PerlinNoise2D(Point / 12.0 + FVector2D(-5.3, 10.1));
+    }
 
     void ConfigureVisual(UPrimitiveComponent& Component)
     {
@@ -169,7 +189,7 @@ bool APereulkiSnowTrial::Initialize()
             UE_LOG(LogTemp, Error, TEXT("Проба расчистки: не найден снег у края %d."), Side);
             return false;
         }
-        Banks[Side].Rotation = FRotator(0, Side ? 12 : -9, 0);
+        Banks[Side].Rotation = FRotator(0, Side ? 6 : -4, 0);
     }
 
     return BuildLayer();
@@ -198,10 +218,9 @@ bool APereulkiSnowTrial::BuildLayer()
     const int32 Count = Columns * Rows;
     Vertices.SetNumUninitialized(Count);
     Normals.Init(FVector::UpVector, Count);
+    GroundHeights.SetNumUninitialized(Count);
     Thickness.SetNumUninitialized(Count);
-    Uncut.Init(1.f, Count);
-    TArray<int32> Indices;
-    Indices.Reserve(6 * (Columns - 1) * (Rows - 1));
+    Uncut.SetNumUninitialized(Count);
     for (int32 Y = 0; Y < Rows; ++Y)
     {
         const double Along = Y * Spacing;
@@ -209,23 +228,18 @@ bool APereulkiSnowTrial::BuildLayer()
         {
             const double Across = X * Spacing;
             const int32 I = Y * Columns + X;
-            const double EdgeX = 85.0 - FMath::Abs(Across - 96.0 + 6.0 * FMath::Sin(Along * .039)) +
-                3.7 * FMath::Sin(Along * .153 + Across * .041) + 2.4 * FMath::Cos(Along * .288);
-            const double Near = Along - 9.0 + 4.8 * FMath::Sin(Across * .169) + 2.9 * FMath::Cos(Across * .295);
-            const double Far = SurfaceSize.Y - Along - 8.0 + 5.4 * FMath::Cos(Across * .11);
-            const double Border = FMath::SmoothStep(0.0, 26.0, FMath::Min3(EdgeX, Near, Far));
-            const double Undulations = 7.7 + 1.21 * FMath::Sin(Along * .057 + Across * .034) +
-                0.81 * FMath::Cos(Across * .118 - Along * .097) +
-                .42 * FMath::Sin(Along * .247 + Across * .39) + .19 * FMath::Cos(Along * .58 - Across * .41);
-            const float Depth = static_cast<float>((Undulations + Burial) * Border);
-            Thickness[I] = Depth;
-            Vertices[I] = FVector(Across, Along, GroundAt(SurfaceMin + FVector2D(Across, Along)) - Burial + Depth);
-            InitialVolume += FMath::Max(0.f, Depth - Burial) * Spacing * Spacing;
-
-            if (X + 1 < Columns && Y + 1 < Rows)
-            {
-                Indices.Append({I, I + Columns, I + 1, I + 1, I + Columns, I + Columns + 1});
-            }
+            const FVector2D Local(Across, Along);
+            const double Outline = DriftOutline(Local);
+            const double SlopeWidth = 36.0 + 9.0 * FMath::PerlinNoise2D(Local / 59.0);
+            const double Relief = 6.0 * FMath::PerlinNoise2D(Local / 43.0 + FVector2D(12.4, -5.8))
+                + 2.1 * FMath::PerlinNoise2D(Local / 19.0 + FVector2D(1.7, 8.3));
+            const double Rise = (27.5 + Relief) * FMath::SmoothStep(0.0, SlopeWidth, Outline)
+                - OuterInset * (1.0 - FMath::SmoothStep(0.0, 13.0, Outline));
+            GroundHeights[I] = GroundAt(SurfaceMin + Local);
+            Thickness[I] = static_cast<float>(FMath::Max(Rise, 0.0));
+            Uncut[I] = static_cast<float>(Outline);
+            Vertices[I] = FVector(Local, GroundHeights[I] + Rise);
+            InitialVolume += Thickness[I] * FMath::Clamp(.5 + Outline / Spacing, 0.0, 1.0) * Spacing * Spacing;
         }
     }
 
@@ -235,7 +249,7 @@ bool APereulkiSnowTrial::BuildLayer()
     AddInstanceComponent(Layer);
     Layer->SetupAttachment(GetRootComponent());
     ConfigureVisual(*Layer);
-    Layer->CreateMeshSection_LinearColor(0, Vertices, Indices, Normals, {}, {}, {}, false, false);
+    RebuildLayer();
     Layer->SetMaterial(0, SnowMaterial);
     Layer->SetCullDistance(2600);
     Layer->RegisterComponent();
@@ -254,6 +268,18 @@ float APereulkiSnowTrial::GroundAt(const FVector2D& Site) const
     const float A = FMath::Lerp(FloorSamples[I], FloorSamples[I + 1], static_cast<float>(X - Col));
     const float B = FMath::Lerp(FloorSamples[I + FloorColumns], FloorSamples[I + FloorColumns + 1],
         static_cast<float>(X - Col));
+    return FMath::Lerp(A, B, static_cast<float>(Y - Row));
+}
+
+float APereulkiSnowTrial::UncutAt(const FVector2D& Local) const
+{
+    const double X = FMath::Clamp(Local.X / Spacing, 0.0, Columns - 1.0);
+    const double Y = FMath::Clamp(Local.Y / Spacing, 0.0, Rows - 1.0);
+    const int32 Col = FMath::Min(FMath::FloorToInt(X), Columns - 2);
+    const int32 Row = FMath::Min(FMath::FloorToInt(Y), Rows - 2);
+    const int32 I = Row * Columns + Col;
+    const float A = FMath::Lerp(Uncut[I], Uncut[I + 1], static_cast<float>(X - Col));
+    const float B = FMath::Lerp(Uncut[I + Columns], Uncut[I + Columns + 1], static_cast<float>(X - Col));
     return FMath::Lerp(A, B, static_cast<float>(Y - Row));
 }
 
@@ -308,22 +334,18 @@ double APereulkiSnowTrial::ClearSweep(const FVector2D& From, const FVector2D& To
             const double T = LengthSquared > UE_SMALL_NUMBER ?
                 FMath::Clamp(FVector2D::DotProduct(Location - A, Segment) / LengthSquared, 0.0, 1.0) : 0.0;
             const double DistSquared = (Location - (A + T * Segment)).SizeSquared();
-            if (DistSquared >= FMath::Square(BrushRadius) || Uncut[I] <= 0.f)
+            const double EdgeGrain = 1.45 * FMath::PerlinNoise2D(Location / 11.0 + FVector2D(3.2, 4.6));
+            const float Kept = static_cast<float>(FMath::Sqrt(DistSquared) - BrushCore + EdgeGrain);
+            if (Kept >= Uncut[I] || Kept >= Spacing * .5 || Uncut[I] <= -Spacing * .5)
             {
                 continue;
             }
 
-            // Опускаем рыхлый слой до наста по всей траектории лезвия, включая промежутки между кадрами.
-            const float Kept = static_cast<float>(FMath::SmoothStep(BrushCore, BrushRadius, FMath::Sqrt(DistSquared)));
-            const float Depth = Thickness[I] * Uncut[I] - Burial;
-            const float NewDepth = Thickness[I] * Kept - Burial;
-            if (Kept >= Uncut[I] || Depth <= 0.f)
-            {
-                continue;
-            }
+            // Двигаем границу объёма по траектории лезвия, включая промежутки между кадрами.
+            const double Before = FMath::Clamp(.5 + Uncut[I] / Spacing, 0.0, 1.0);
+            const double After = FMath::Clamp(.5 + Kept / Spacing, 0.0, 1.0);
             Uncut[I] = Kept;
-            Vertices[I].Z += NewDepth - Depth;
-            Volume += (Depth - FMath::Max(0.f, NewDepth)) * Spacing * Spacing;
+            Volume += Thickness[I] * (Before - After) * Spacing * Spacing;
         }
     }
 
@@ -332,8 +354,7 @@ double APereulkiSnowTrial::ClearSweep(const FVector2D& From, const FVector2D& To
         RemainingVolume = FMath::Max(0.0, RemainingVolume - Volume);
         if (HasLooseSnow())
         {
-            UpdateNormals();
-            Layer->UpdateMeshSection_LinearColor(0, Vertices, Normals, {}, {}, {});
+            RebuildLayer();
         }
         else
         {
@@ -359,6 +380,122 @@ void APereulkiSnowTrial::UpdateNormals()
     }
 }
 
+void APereulkiSnowTrial::RebuildLayer()
+{
+    TArray<FVector> Points = Vertices;
+    TArray<FVector> ShadingNormals = Normals;
+    TArray<FLinearColor> Colors;
+    Colors.Reserve(Points.Num());
+    TArray<int32> Indices;
+    Indices.Reserve(6 * (Columns - 1) * (Rows - 1));
+
+    // Зерно верхнего снега остаётся и у земли, меняется только его тон.
+    const auto ColorAt = [](double Rise)
+    {
+        return FLinearColor(static_cast<float>(FMath::SmoothStep(0.0, 15.0, Rise)), 0.f, 0.f, 1.f);
+    };
+    const auto RoundLip = [](FVector Point, double Ground, double Distance)
+    {
+        const double Rise = Point.Z - Ground;
+        const double Shoulder = FMath::SmoothStep(5.0, 19.0, Rise);
+        Point.Z -= 2.5 * Shoulder * (1.0 - FMath::SmoothStep(0.0, RimBlend, Distance));
+        return Point;
+    };
+    const auto CutNormal = [this](const FVector& Point)
+    {
+        const FVector2D Local(Point);
+        const FVector2D DX(Spacing * 1.65, 0);
+        const FVector2D DY(0, Spacing * 1.65);
+        return FVector(UncutAt(Local - DX) - UncutAt(Local + DX),
+            UncutAt(Local - DY) - UncutAt(Local + DY), 0).GetSafeNormal();
+    };
+    for (int32 I = 0; I < Vertices.Num(); ++I)
+    {
+        Points[I] = RoundLip(Points[I], GroundHeights[I], Uncut[I]);
+        Colors.Add(ColorAt(Points[I].Z - GroundHeights[I]));
+    }
+
+    // Нормали среза вычисляются из общего контура, поэтому соседние грани не полосатят.
+    const auto Emit = [&](int32 A, int32 B, int32 C)
+    {
+        const int32 Count = (Uncut[A] > 0) + (Uncut[B] > 0) + (Uncut[C] > 0);
+        if (Count == 0)
+        {
+            return;
+        }
+        if (Count == 3)
+        {
+            Indices.Append({A, B, C});
+            return;
+        }
+        const int32 Corners[] = {A, B, C};
+        TArray<int32, TInlineAllocator<4>> Polygon;
+        int32 WallStart = INDEX_NONE;
+        int32 WallEnd = INDEX_NONE;
+        for (int32 N = 0; N < 3; ++N)
+        {
+            const int32 From = Corners[N];
+            const int32 To = Corners[(N + 1) % 3];
+            const bool bInside = Uncut[From] > 0;
+            if (bInside)
+            {
+                Polygon.Add(From);
+            }
+            if (bInside != (Uncut[To] > 0))
+            {
+                const double T = Uncut[From] / (Uncut[From] - Uncut[To]);
+                const double Ground = FMath::Lerp(static_cast<double>(GroundHeights[From]),
+                    static_cast<double>(GroundHeights[To]), T);
+                const FVector Lip = RoundLip(FMath::Lerp(Vertices[From], Vertices[To], T), Ground, 0.0);
+                const double Rise = Lip.Z - Ground;
+                const int32 Edge = Points.Add(Lip);
+                ShadingNormals.Add((FMath::Lerp(Normals[From], Normals[To], T) +
+                    .41 * FMath::SmoothStep(5.0, 18.0, Rise) * CutNormal(Lip)).GetSafeNormal());
+                Colors.Add(ColorAt(Rise));
+                Polygon.Add(Edge);
+                (bInside ? WallStart : WallEnd) = Edge;
+            }
+        }
+        for (int32 N = 2; N < Polygon.Num(); ++N)
+        {
+            Indices.Append({Polygon[0], Polygon[N - 1], Polygon[N]});
+        }
+        if (WallStart != INDEX_NONE && WallEnd != INDEX_NONE)
+        {
+            const FVector Start = Points[WallStart];
+            const FVector End = Points[WallEnd];
+            const double StartGround = GroundAt(SurfaceMin + FVector2D(Start));
+            const double EndGround = GroundAt(SurfaceMin + FVector2D(End));
+            const double StartRise = Start.Z - StartGround;
+            const double EndRise = End.Z - EndGround;
+            if (FMath::Max(StartRise, EndRise) < -1.6)
+            {
+                return;
+            }
+            const FVector StartNormal = CutNormal(Start);
+            const FVector EndNormal = CutNormal(End);
+            const FVector StartBase = FVector(Start.X, Start.Y, StartGround - Burial);
+            const FVector EndBase = FVector(End.X, End.Y, EndGround - Burial);
+            const int32 I = Points.Num();
+            Points.Append({Start, StartBase, EndBase, End});
+            ShadingNormals.Append({StartNormal, StartNormal, EndNormal, EndNormal});
+            Colors.Append({ColorAt(StartRise), ColorAt(0.0), ColorAt(0.0), ColorAt(EndRise)});
+            Indices.Append({I, I + 1, I + 2, I, I + 2, I + 3});
+        }
+    };
+    for (int32 Y = 0; Y + 1 < Rows; ++Y)
+    {
+        for (int32 X = 0; X + 1 < Columns; ++X)
+        {
+            const int32 I = Y * Columns + X;
+            Emit(I, I + Columns, I + 1);
+            Emit(I + 1, I + Columns, I + Columns + 1);
+        }
+    }
+
+    Layer->CreateMeshSection_LinearColor(0, Points, Indices, ShadingNormals, {}, Colors, {}, false, false);
+}
+
 void APereulkiSnowTrial::Deposit(int32 Side, double Volume)
 {
     FBank& Bank = Banks[Side];
@@ -369,23 +506,36 @@ void APereulkiSnowTrial::Deposit(int32 Side, double Volume)
         AddInstanceComponent(Bank.Mesh);
         Bank.Mesh->SetupAttachment(GetRootComponent());
         ConfigureVisual(*Bank.Mesh);
+        Bank.Mesh->SetBoundsScale(1.22f);
         Bank.Mesh->SetStaticMesh(SnowMesh);
-        Bank.Mesh->SetMaterial(0, SnowMaterial);
+        UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(SnowMaterial, Bank.Mesh);
+        Material->SetScalarParameterValue(TEXT("BankMode"), 1.f);
+        Material->SetScalarParameterValue(TEXT("PackedSnowZ"), static_cast<float>(Bank.Foot.Z));
+        Material->SetVectorParameterValue(TEXT("BankCenter"),
+            FLinearColor(static_cast<float>(Bank.Foot.X), static_cast<float>(Bank.Foot.Y), 0.f));
+        Bank.Mesh->SetMaterial(0, Material);
         Bank.Mesh->SetCullDistance(2600);
     }
 
     // Доля объёма под поверхностью исходного меша, измеренная из его треугольников.
-    const double ReferenceVolume = BankSize.X * BankSize.Y * BankSize.Z * .1415682;
+    const FVector Profile = BankSize[Side];
+    const double ReferenceVolume = Profile.X * Profile.Y * Profile.Z * .1415682;
     const double Growth = FMath::Pow(Bank.Volume / ReferenceVolume, 1.0 / 3.0);
-    FVector Size = BankSize * Growth;
-    if (Size.X > 116.0)
+    FVector Size = Profile * Growth;
+    if (Size.X > 126.0)
     {
-        const double Elongation = FMath::Sqrt(Size.X / 116.0);
-        Size = FVector(116.0, Size.Y * Elongation, Size.Z * Elongation);
+        Size.Y *= Size.X / 126.0;
+        Size.X = 126.0;
+    }
+    const double AvailableLength = Side ? 266.0 : 248.0;
+    if (Size.Y > AvailableLength)
+    {
+        Size.Z *= Size.Y / AvailableLength;
+        Size.Y = AvailableLength;
     }
     const FVector Scale = Size / MeshSize;
     // Плоская кромка исходного меша уходит под наст, выступает только тело сугроба.
-    const double Inset = FMath::Max(4.6, Size.Z * .17);
+    const double Inset = FMath::Clamp(Size.Z * .21, 2.6, 8.0);
     const FVector Location = Bank.Foot - Bank.Rotation.RotateVector(MeshBase * Scale + FVector(0, 0, Inset));
     Bank.Mesh->SetWorldTransform(FTransform(Bank.Rotation, Location, Scale));
     if (!Bank.Mesh->IsRegistered())
@@ -401,6 +551,7 @@ void APereulkiSnowTrial::HideTool()
     if (Shovel)
     {
         Shovel->SetVisibility(false);
+        ShovelShaft->SetVisibility(false);
         Burst->SetVisibility(false);
     }
 }
@@ -454,11 +605,18 @@ void APereulkiSnowTrial::Advance(float DeltaSeconds, const FVector& Eye, const F
         MakeBurst();
     }
 
-    const FVector Idle = Eye + View.RotateVector(FVector(98, 42, -66));
+    const FVector Grip = Eye + View.RotateVector(FVector(22, 38, -30));
+    const FVector Idle = Eye + View.RotateVector(FVector(88, 39, -56));
     const FVector Tip = bCutting ? Contact + FVector(0, 0, 3.2) : Idle;
-    const FVector Lead = Tip - (Eye + View.RotateVector(FVector(31, 59, -35)));
+    const FVector Across = (Tip - Grip).GetSafeNormal2D();
+    const FVector Lead(Across.X, Across.Y, bCutting ? -.065 : -.25);
     Shovel->SetWorldLocationAndRotation(Tip, FRotationMatrix::MakeFromXZ(Lead, FVector::UpVector).Rotator());
+    const FVector Socket = Shovel->GetComponentTransform().TransformPosition(FVector(-26, 0, 5));
+    const FVector ShaftAxis = Socket - Grip;
+    ShovelShaft->SetWorldTransform(FTransform(FRotationMatrix::MakeFromXZ(ShaftAxis, FVector::UpVector).Rotator(),
+        Socket, FVector(ShaftAxis.Length() / 100.0, 1, 1)));
     Shovel->SetVisibility(true);
+    ShovelShaft->SetVisibility(true);
     DrawBurst(View);
 }
 
@@ -474,8 +632,8 @@ void APereulkiSnowTrial::MakeShovel()
 
     // Неглубокий совок с закруглёнными углами и черенком. Он виден только рядом с пробой.
     FToolSection Blade;
-    const FVector Rim[] = {{-3,-13,1}, {0,-10,0}, {0,10,0}, {-3,13,1},
-        {-24,13.2,6}, {-29,9,7}, {-29,-9,7}, {-24,-13.2,6}};
+    const FVector Rim[] = {{-3,-17,1}, {0,-14,0}, {0,14,0}, {-3,17,1},
+        {-24,17,6}, {-29,11,7}, {-29,-11,7}, {-24,-17,6}};
     const FVector Bottom(-16, 0, 0);
     for (int32 Index = 0; Index < UE_ARRAY_COUNT(Rim); ++Index)
     {
@@ -485,20 +643,23 @@ void APereulkiSnowTrial::MakeShovel()
         Blade.Face(A - FVector(0, 0, .6), B - FVector(0, 0, .6), Bottom - FVector(0, 0, .6), Bottom - FVector(0, 0, .6));
         Blade.Face(A, B, B - FVector(0, 0, .6), A - FVector(0, 0, .6));
     }
-    Blade.Apply(*Shovel, 0, ToolMaterial(*this, FLinearColor(.075, .125, .17)));
+    Blade.Apply(*Shovel, 0, ToolMaterial(*this, FLinearColor(.06, .079, .091)));
 
+    ShovelShaft = NewObject<UProceduralMeshComponent>(this, TEXT("SnowTrialShovelShaft"));
+    AddInstanceComponent(ShovelShaft);
+    ShovelShaft->SetupAttachment(GetRootComponent());
+    ConfigureVisual(*ShovelShaft);
+    ShovelShaft->SetCastShadow(false);
+    ShovelShaft->SetVisibility(false);
+    ShovelShaft->RegisterComponent();
     FToolSection Shaft;
-    Shaft.Tube(FVector(-23, 0, 4), FVector(-98, 0, 13), 1.55);
-    Shaft.Apply(*Shovel, 1, ToolMaterial(*this, FLinearColor(.26, .12, .053)));
+    Shaft.Tube(FVector(-3, 0, 0), FVector(-95, 0, 0), 1.6);
+    Shaft.Apply(*ShovelShaft, 0, ToolMaterial(*this, FLinearColor(.24, .12, .064)));
 
-    FToolSection Grip;
-    for (double Sign : {-1., 1.})
-    {
-        Grip.Tube(FVector(-95, 0, 13), FVector(-105, Sign * 5, 15), 1.25);
-        Grip.Tube(FVector(-105, Sign * 5, 15), FVector(-111, Sign * 5, 16), 1.25);
-    }
-    Grip.Tube(FVector(-111, -5, 16), FVector(-111, 5, 16), 1.46);
-    Grip.Apply(*Shovel, 2, ToolMaterial(*this, FLinearColor(.035, .043, .048)));
+    FToolSection Fittings;
+    Fittings.Tube(FVector(1, 0, 0), FVector(-7, 0, 0), 1.96);
+    Fittings.Tube(FVector(-91, 0, 0), FVector(-100, 0, 0), 1.86);
+    Fittings.Apply(*ShovelShaft, 1, ToolMaterial(*this, FLinearColor(.033, .04, .045)));
 }
 
 void APereulkiSnowTrial::MakeBurst()
@@ -572,17 +733,23 @@ bool APereulkiSnowTrial::VerifyStroke(const FVector& Eye)
     Move(1277, 1040, .03f);
     const double First = Banks[0].Volume;
     const UStaticMeshComponent* FirstPile = Banks[0].Mesh;
-    const bool bFirstWasVisible = FirstPile && FirstPile->IsVisible() && FirstPile->GetMaterial(0) == SnowMaterial;
+    const bool bFirstWasVisible = FirstPile && FirstPile->IsVisible() &&
+        FirstPile->GetMaterial(0)->GetMaterial() == SnowMaterial->GetMaterial();
     Move(1277, 1040, .02f);
     const bool bNoExtraDeposit = FMath::IsNearlyEqual(Banks[0].Volume, First, .01);
     Move(1289, 1019, .06f);
     Move(1301, 983, .072f);
     Move(1320, 954, .026f);
 
+    const FProcMeshSection* Surface = Layer->GetProcMeshSection(0);
+    const bool bHasVerticalFace = Surface && Surface->ProcVertexBuffer.ContainsByPredicate([](const FProcMeshVertex& Vertex)
+    {
+        return FMath::Abs(Vertex.Normal.Z) < .02 && Vertex.Position.Z > 31.0;
+    });
     const int32 Trail = 72 * Columns + 28;
     const int32 Far = 19 * Columns + 28;
-    if (!bFirstWasVisible || !bNoExtraDeposit || Banks[0].Mesh != FirstPile || Banks[0].Volume <= First ||
-        Banks[1].Mesh || !HasLooseSnow() || Uncut[Trail] >= .05f || Uncut[Far] != 1.f ||
+    if (!bHasVerticalFace || !bFirstWasVisible || !bNoExtraDeposit || Banks[0].Mesh != FirstPile || Banks[0].Volume <= First ||
+        Banks[1].Mesh || !HasLooseSnow() || Uncut[Trail] >= 0.f || Uncut[Far] <= 0.f ||
         !FMath::IsNearlyEqual(InitialVolume - RemainingVolume, Banks[0].Volume, .1))
     {
         UE_LOG(LogTemp, Error, TEXT("Проба расчистки: полоса или объём в середине прохода неверны. След %.3f, целина %.3f, осталось %.1f."),
@@ -620,7 +787,7 @@ bool APereulkiSnowTrial::VerifyCompletion()
     }
     Advance(.25f, WalkingEye, FRotator(30, -90, 0), 0);
     const bool bValid = !HasLooseSnow() && !Layer->IsVisible() && Banks[0].Volume > LeftBefore && bRightGrew &&
-        RightPile && RightPile->IsVisible() && RightPile->GetMaterial(0) == SnowMaterial &&
+        RightPile && RightPile->IsVisible() && RightPile->GetMaterial(0)->GetMaterial() == SnowMaterial->GetMaterial() &&
         FMath::IsNearlyEqual(RemainingVolume + Banks[0].Volume + Banks[1].Volume, InitialVolume, .1) &&
         Burst && !Burst->IsVisible() && Burst->GetCollisionEnabled() == ECollisionEnabled::NoCollision;
     UE_LOG(LogTemp, Display, TEXT("PEREULKI_SNOW_TRIAL_QA %s full sweep left=%.1f right=%.1f rest=%.1f total=%.1f"),

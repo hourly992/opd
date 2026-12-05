@@ -108,8 +108,8 @@ void APereulkiController::BeginVisualVerification()
             FinishVisualVerification(false);
             return;
         }
-        const FVector Camera(1300, 1216, 148);
-        const FRotator View(-32, -90, 0);
+        const FVector Camera(1370, 1215, 116);
+        const FRotator View(-29, -104, 0);
         VisualShots = {
             {TEXT("01_before"), Camera, View, 13.f},
             {TEXT("02_during"), Camera, View, 13.f},

@@ -53,12 +53,16 @@ private:
     TObjectPtr<UProceduralMeshComponent> Shovel;
 
     UPROPERTY()
+    TObjectPtr<UProceduralMeshComponent> ShovelShaft;
+
+    UPROPERTY()
     TObjectPtr<UProceduralMeshComponent> Burst;
 
     FBank Banks[2];
     FVector MeshSize = FVector::OneVector;
     FVector MeshBase = FVector::ZeroVector;
     TArray<float> FloorSamples;
+    TArray<float> GroundHeights;
     TArray<float> Thickness;
     TArray<float> Uncut;
     TArray<FVector> Vertices;
@@ -77,9 +81,11 @@ private:
     bool FindFloor(const FVector2D& Site, FVector& Foot, FVector* Normal = nullptr) const;
     bool BuildLayer();
     float GroundAt(const FVector2D& Site) const;
+    float UncutAt(const FVector2D& Local) const;
     bool AimAtLayer(const FVector& Eye, const FRotator& View, FVector& Tip) const;
     double ClearSweep(const FVector2D& From, const FVector2D& To);
     void UpdateNormals();
+    void RebuildLayer();
     void Deposit(int32 Side, double Volume);
     void MakeShovel();
     void MakeBurst();

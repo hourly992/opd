@@ -70,26 +70,74 @@ def build_material(textures, revision):
     graph = Graph(material, defer_outputs=True)
     world = graph.node("WorldPosition",
                        world_position_shader_offset=unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
-    uv = graph.custom("Единый масштаб снега на дорожке и кучах", 2, "return Position.xy / 104.0;", Position=world)
     face = graph.transform(graph.node("Constant3Vector", constant=unreal.LinearColor(0, 0, 1, 1)), "TANGENT", "WORLD")
+    bank_mode = graph.scalar("BankMode", 0.0)
+    packed_z = graph.scalar("PackedSnowZ", 0.0)
+    contact = graph.custom("Переход к утоптанному снегу", 1, """
+        return lerp(Rise, smoothstep(0.0, 15.0, Position.z - Ground), UseBank);
+    """, Rise=(graph.node("VertexColor"), "R"), Position=world,
+        Ground=packed_z, UseBank=bank_mode)
+    # Меняем только нижний склон наваленного снега и слегка опускаем острую макушку.
+    toe = graph.custom("Пологий склон боковой кучи", 3, """
+        float Height = Position.z - Ground;
+        float Spread = 1.0 - smoothstep(0.0, 20.0, Height);
+        float2 Edge = (Position.xy - Center.xy) * (.19 * Spread);
+        float Settling = min(5.5, max(0.0, Height - 25.0) * .22);
+        return UseBank * float3(Edge, -1.65 * Spread - Settling);
+    """, Position=world, Ground=packed_z, UseBank=bank_mode,
+        Center=graph.vector("BankCenter", (0.0, 0.0, 0.0, 1.0)))
+    graph.output(toe, "WORLD_POSITION_OFFSET")
+    grain_uv = graph.custom("Мелкое зерно Snow 004", 2, """
+        float2 p = Position.xy + Position.z * float2(.79, -.58);
+        return float2(.91*p.x+.42*p.y, -.42*p.x+.91*p.y) / 39.0;
+    """, Position=world)
+    grain = graph.tex("Snow004_Grain", textures["Color"], grain_uv, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    projections = (
+        ("X", "Position.yz"),
+        ("Y", "Position.xz"),
+        ("Z", "Position.xy"),
+    )
     roles = {"Color": "COLOR", "NormalDX": "NORMAL", "Roughness": "MASKS"}
-    maps = {role: graph.tex("Snow004_" + role, texture, uv,
-                            getattr(unreal.MaterialSamplerType, "SAMPLERTYPE_" + roles[role]))
-            for role, texture in textures.items()}
-    normal = graph.custom("Микрорельеф Snow 004 в координатах двора", 3, """
-        float3 n = normalize(Face);
-        float3 u = normalize(abs(n.x) < .95 ? float3(1,0,0)-n*n.x : float3(0,1,0)-n*n.y);
-        float3 v = cross(n,u);
-        return normalize(n*Snow.z + (Snow.x*u + Snow.y*v)*.57);
-    """, Face=face, Snow=(maps["NormalDX"], "RGB"))
-    color = graph.custom("Нейтральный цвет свежего Snow 004", 3, """
-        float Value = dot(Snow, float3(.2126,.7152,.0722));
-        return lerp(Value.xxx, Snow, .18);
-    """, Snow=(maps["Color"], "RGB"))
-    graph.output(color, "BASE_COLOR")
-    graph.output(normal, "NORMAL")
-    graph.output((maps["Roughness"], "R"), "ROUGHNESS")
-    graph.output(graph.node("Constant", r=.27), "SPECULAR")
+    maps = {}
+    for axis, plane in projections:
+        uv = graph.custom("Snow 004 " + axis, 2, f"""
+            float2 q = {plane};
+            q = float2(.827*q.x-.562*q.y, .562*q.x+.827*q.y);
+            q += float2(13*sin(q.y*.021), 11*cos(q.x*.026+q.y*.011));
+            return q / 168.0;
+        """, Position=world)
+        maps[axis] = {role: graph.tex("Snow004_" + role + axis, texture, uv,
+                                      getattr(unreal.MaterialSamplerType, "SAMPLERTYPE_" + roles[role]))
+                      for role, texture in textures.items()}
+    for role, output, channel, width in (
+        ("Color", "BASE_COLOR", "RGB", 3), ("Roughness", "ROUGHNESS", "R", 1), ("NormalDX", "NORMAL", "RGB", 3),
+    ):
+        result = {
+            "Color": """float L = dot(Blend, float3(.2126,.7152,.0722));
+                        float Detail = lerp(.92, 1.05, smoothstep(.49, .85, Grain));
+                        return lerp(L.xxx, Blend, .15) * Detail * lerp(.72, .9, AbovePacked);""",
+            "Roughness": "return lerp(.81, .97, saturate(Blend));",
+            "NormalDX": """float2 U = float2(.827, .562), V = float2(.562, -.827);
+                           float3 Dx = float3(0, dot(X.xy,U), dot(X.xy,V));
+                           float3 Dy = float3(dot(Y.xy,U), 0, dot(Y.xy,V));
+                           float3 Dz = float3(dot(Z.xy,U), dot(Z.xy,V), 0);
+                           float3 D = (Dx*w.x+Dy*w.y+Dz*w.z)/sum;
+                           float3 Shaded = normalize(N + .63*(D-N*dot(D,N)));
+                           return normalize(lerp(Shaded, float3(0,0,1), .23*UseBank*(1.0-AbovePacked)));""",
+        }[role]
+        body = """
+            float3 N = normalize(Face);
+            float3 w = pow(abs(N), 5.0);
+            float sum = max(dot(w, float3(1,1,1)), .0001);
+            auto_type Blend = (X*w.x + Y*w.y + Z*w.z)/sum;
+        """.replace("auto_type", "float" if width == 1 else "float3") + result
+        channels = {axis: (roles_by_axis[role], channel) for axis, roles_by_axis in maps.items()}
+        if role == "Color":
+            channels.update(AbovePacked=contact, Grain=(grain, "R"))
+        if role == "NormalDX":
+            channels.update(AbovePacked=contact, UseBank=bank_mode)
+        graph.output(graph.custom(output, width, body, Face=face, **channels), output)
+    graph.output(graph.node("Constant", r=.23), "SPECULAR")
     graph.connect_outputs()
     ED.recompile_material(material)
     ASSETS.set_metadata_tag(material, "PereulkiSnow004", revision)
@@ -106,7 +154,7 @@ def main():
         raise RuntimeError("Нужны три карты одного материала ambientCG Snow 004.")
     ASSETS.make_directory(FOLDER)
     textures = {role: import_map(source, manifest["maps"][role], role) for role in roles}
-    revision = "2:" + ":".join(manifest["maps"][role]["sha256"] for role in roles)
+    revision = "5:" + ":".join(manifest["maps"][role]["sha256"] for role in roles)
     material = build_material(textures, revision)
     report = {"status": "imported", "counts": {"textures": len(textures)}, "material": material.get_path_name(), "maps": {role: asset.get_path_name() for role, asset in textures.items()}}
     (project / "Saved" / "Snow004-Import.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
